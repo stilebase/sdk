@@ -45,7 +45,7 @@ CAPTURE_TIMEOUT = 10.0
 # Install keys (SPEC.md, section 11)
 ENROLL_EVERY = 10.0  # at most one enroll call this often
 MAX_HOSTS = 8  # hosts kept while the key has no primary, the least often seen out
-REFUSED_EVERY = 30.0  # a refused site key enrolls again at most this often
+MAX_DROPPED = 64  # dropped hosts whose wait is kept, should they come back
 
 logger = logging.getLogger("stilebase_sdk.gate")
 
@@ -594,13 +594,16 @@ class Engine:
         self.domain = bare_domain(domain) if self.install and domain.strip() else None
         self.primary_host: str | None = None
         self.primary_ask_at = 0.0  # when to enroll the primary's host again, on `clock`
-        self.refused_at: float | None = None
+        self.refused_for: tuple[str, str] | None = None  # the site key a refusal last enrolled again for: once each
+        self.next_enroll_at = 0.0  # after a failed enroll call: no enroll call, for any host, before this
+        self.dropped_due: OrderedDict[str, float] = OrderedDict()  # dropped host -> its wait, should it come back
         # reported host -> (when to ask again, how often seen), least recently seen first
         self.hosts: OrderedDict[str, tuple[float, int]] = OrderedDict()
         self.enroll_at: float | None = None  # the last enroll call started
         self.enrolling = False
         self.first_enroll_at: float | None = None
         self.generation = 0  # the site's: a load for another gateway never applies
+        self._site_lock = threading.Lock()  # a move to another site, and applying settings, one at a time
         self._enroll_lock = threading.Lock()
         self.disabled = options.disabled if options.disabled is not None else _disabled_by_env()
         self.settings: Settings | None = None
@@ -649,13 +652,16 @@ class Engine:
         now = self.options.clock()
         with self._enroll_lock:
             if host and self.site is None:
-                due, seen = self.hosts.pop(host, (0.0, 0))
+                due, seen = self.hosts.pop(host, (self.dropped_due.get(host, 0.0), 0))
                 self.hosts[host] = (due, seen + 1)
                 if len(self.hosts) > MAX_HOSTS:
-                    # never the host just seen; one already asked about (waiting for its retry) before one due; then
-                    # the one seen least often, the least recently seen of those (min keeps the first)
+                    # never the host just seen; the one seen least often, one already asked about (waiting for its
+                    # retry) before one due among those, then the least recently seen (min keeps the first)
                     others = [known for known in self.hosts if known != host]
-                    del self.hosts[min(others, key=lambda known: (self.hosts[known][0] <= now, self.hosts[known][1]))]
+                    out = min(others, key=lambda known: (self.hosts[known][1], self.hosts[known][0] <= now))
+                    self._keep_dropped(out, self.hosts.pop(out)[0])
+            if now < self.next_enroll_at:
+                return None
             if self.enrolling and self.enroll_at is not None and now - self.enroll_at < SETTINGS_TIMEOUT + 0.5:
                 return None
             if self.enroll_at is not None and now - self.enroll_at < ENROLL_EVERY:
@@ -683,6 +689,7 @@ class Engine:
         """An enroll call's outcome (status None: it failed). Never raises."""
         try:
             answer = EnrollAnswer(None, failed_retry_seconds(status or 0, retry_after))
+            failed = status != 200
             if status == 200:
                 answer = read_enroll_answer(body)
             elif status is not None:
@@ -695,8 +702,12 @@ class Engine:
                 elif answer.primary is not None:
                     self.adopt(answer.primary)
                 at = now + answer.ask_again_seconds
+                if failed:
+                    self.next_enroll_at = at  # Retry-After, or an hour after a 401: for the whole key
                 if host in self.hosts:
                     self.hosts[host] = (at, self.hosts[host][1])
+                elif self.site is None:
+                    self._keep_dropped(host, at)  # dropped while it was asked
                 if self.site is not None and (host == self.primary_host or self.primary_ask_at <= now):
                     self.primary_ask_at = at
         finally:
@@ -704,28 +715,36 @@ class Engine:
 
     def adopt(self, primary: Primary) -> None:
         """Decides with the primary Stilebase named; another gateway starts afresh (settings, remembered, breaker)."""
-        if self.site is None or self.site[0] != primary.gateway_id:
-            self.generation += 1
-            self.settings = None
-            self.settings_at = None
-            self.remembered = RememberCache()
-            self.breaker = Breaker()
-            self.left_site()
-        self.site = (primary.gateway_id, primary.secret)
-        self.primary_host = primary.host
+        with self._site_lock:
+            if self.site is None or self.site[0] != primary.gateway_id:
+                # The site first: a load started from here on asks the new one, and only answers for the generation
+                # it read apply.
+                self.site = (primary.gateway_id, primary.secret)
+                self.generation += 1
+                self.settings = None
+                self.settings_at = None
+                self.remembered = RememberCache()
+                self.breaker = Breaker()
+                self.left_site()
+            elif self.site != (primary.gateway_id, primary.secret):
+                self.site = (primary.gateway_id, primary.secret)  # rotated; the same key stays the same site
+            self.primary_host = primary.host
+
+    def _keep_dropped(self, host: str, due: float) -> None:
+        self.dropped_due.pop(host, None)
+        self.dropped_due[host] = due
+        while len(self.dropped_due) > MAX_DROPPED:
+            self.dropped_due.popitem(last=False)
 
     def left_site(self) -> None:
         """The gate moved to another gateway: the drivers drop what was in flight for the old one."""
 
     def refused(self, site: tuple[str, str] | None) -> None:
         """A call with the install key's site key was refused (401, rotated) or its site is gone (404, archived): enroll
-        again soon, at most every 30 s."""
-        now = self.options.clock()
-        if self.install is None or site is None or self.site != site:
+        again as soon as the key may (after a failed enroll call, its wait), once for each site key held."""
+        if self.install is None or site is None or self.site != site or self.refused_for == site:
             return
-        if self.refused_at is not None and now - self.refused_at < REFUSED_EVERY:
-            return
-        self.refused_at = now
+        self.refused_for = site
         self.primary_ask_at = 0.0
 
     def cold_wait(self) -> float:
@@ -738,28 +757,41 @@ class Engine:
         every = max(self.settings.refresh_seconds, MIN_REFRESH) if self.settings else RETRY_WITHOUT_SETTINGS
         return self.settings_at is None or self.options.clock() - self.settings_at >= every
 
+    def site_and_generation(self) -> tuple[tuple[str, str] | None, int]:
+        """The site a settings load asks, and its generation, read together (a move to another site changes both)."""
+        with self._site_lock:
+            return self.site, self.generation
+
+    def tried_settings(self, generation: int) -> None:
+        """A settings load failed: tried, so retried when due, if it was for the site still served."""
+        with self._site_lock:
+            if generation == self.generation:
+                self.settings_at = self.options.clock()
+
     def take_settings(self, status: int, body: Any, generation: int | None = None, site: tuple[str, str] | None = None) -> None:
         """What the settings call answered. Any failure keeps the last good settings (a 401 after a rotated key), except
-        a 404: the gateway was removed, so everyone passes. An answer for a gateway no longer served is dropped."""
-        if generation is not None and generation != self.generation:
-            return
+        a 404: the gateway was removed, so everyone passes. An answer for a gateway no longer served is dropped (checked
+        and applied under the lock a move to another site takes)."""
         if status in (401, 404):
             self.refused(site)
-        try:
-            if status == 404:
-                self.settings = None
-                raise GateError("Stilebase has no gateway for this site key (404): every request passes")
-            if status != 200:
-                raise GateError(f"Stilebase answered the settings {status}")
-            if not isinstance(body, dict):  # not a JSON object: a failed fetch, the last good settings stay
-                raise GateError("Stilebase's settings answer isn't a JSON object")
-            settings = Settings.parse(body)
-            if settings is None:
-                self.settings = None
-                raise GateError("Stilebase sent settings this version can't read: every request passes")
-            self.settings = settings
-        finally:
-            self.settings_at = self.options.clock()
+        with self._site_lock:
+            if generation is not None and generation != self.generation:
+                return
+            try:
+                if status == 404:
+                    self.settings = None
+                    raise GateError("Stilebase has no gateway for this site key (404): every request passes")
+                if status != 200:
+                    raise GateError(f"Stilebase answered the settings {status}")
+                if not isinstance(body, dict):  # not a JSON object: a failed fetch, the last good settings stay
+                    raise GateError("Stilebase's settings answer isn't a JSON object")
+                settings = Settings.parse(body)
+                if settings is None:
+                    self.settings = None
+                    raise GateError("Stilebase sent settings this version can't read: every request passes")
+                self.settings = settings
+            finally:
+                self.settings_at = self.options.clock()
 
     def signed_post(
         self, name: str, payload: dict[str, Any], site: tuple[str, str] | None = None

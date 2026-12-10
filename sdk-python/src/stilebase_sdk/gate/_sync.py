@@ -195,7 +195,7 @@ class SyncGate(Engine):
                 self._refreshing = False
 
     def _load_settings(self) -> None:
-        site, generation = self.site, self.generation
+        site, generation = self.site_and_generation()
         assert site is not None
         try:
             # httpx's sync client has no overall deadline: its steps share the 3 s, so the whole load stays near it (a
@@ -205,8 +205,7 @@ class SyncGate(Engine):
             answer = self._http.get(url, headers=self.settings_headers(site), timeout=timeout)
             self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            if generation == self.generation:
-                self.settings_at = self.options.clock()
+            self.tried_settings(generation)
             self.report(error)  # keep the last good settings, if any
 
     def _enroll(self, host: str) -> None:

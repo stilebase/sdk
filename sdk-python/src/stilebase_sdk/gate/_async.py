@@ -220,7 +220,7 @@ class AsyncGate(Engine):
         return self._settings_task
 
     async def _load_settings(self) -> None:
-        site, generation = self.site, self.generation
+        site, generation = self.site_and_generation()
         assert site is not None
         try:
             url = self.api + self.path("settings", site)
@@ -228,8 +228,7 @@ class AsyncGate(Engine):
             answer = await asyncio.wait_for(fetch, SETTINGS_TIMEOUT)  # 3 s in all, however slowly it arrives
             self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            if generation == self.generation:
-                self.settings_at = self.options.clock()
+            self.tried_settings(generation)
             self.report(error)  # keep the last good settings, if any
 
     def _enroll(self, host: str) -> None:

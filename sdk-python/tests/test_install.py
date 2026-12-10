@@ -240,6 +240,60 @@ async def test_finds_the_sites_own_host_however_often_made_up_hosts_are_sent(kin
 
 
 @KINDS
+async def test_with_a_revoked_key_waits_an_hour_however_many_calls_are_refused(kind: str) -> None:
+    stilebase = FakeStilebase()
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.settings_answer = (401, {})
+    stilebase.decide = (401, {})
+    stilebase.enroll = (401, {})
+    for _ in range(100):
+        h.clock.at += 31  # past every 30-second wait, for 50 minutes
+        await h.check(at("example.com", "/", GPTBOT))
+        await h.settled()
+    assert len(h.enrolled()) == 2  # the first, and one after the site key was refused
+
+
+@KINDS
+async def test_after_a_failed_enroll_call_asks_about_no_host_until_its_wait_is_over(kind: str) -> None:
+    stilebase = FakeStilebase(enroll=(429, {}), enroll_headers={"retry-after": "600"})
+    h = Harness(kind, stilebase)
+    for i in range(50):
+        await h.check(at(f"h{i % 5}.example.com"))
+        await h.settled()
+        h.clock.at += 10  # 500 seconds in all
+    assert len(h.enrolled()) == 1
+    h.clock.at += 100
+    await h.check(at("h0.example.com"))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+
+
+@KINDS
+async def test_asks_about_the_sites_own_host_no_sooner_than_its_retry(kind: str) -> None:
+    stilebase = FakeStilebase(enroll=(200, {"status": "waiting", "retry_seconds": 600, "reason": "Add it?"}))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    await h.settled()
+    for i in range(30):
+        h.clock.at += 5  # two new made-up hosts every 10 seconds, and the site's own
+        await h.check(at(f"r{i}.example.com"))
+        await h.check(at("example.com"))
+        await h.settled()
+    assert [e["host"] for e in h.enrolled()].count("example.com") == 1
+
+
+def test_settings_for_a_site_the_gate_has_left_never_apply() -> None:
+    gate = SyncGate(GateOptions(key=INSTALL_KEY, api_url=API, on_error=lambda _: None))
+    gate.adopt(Primary("example.com", GATEWAY_ID, SECRET, KEY))
+    site, generation = gate.site_and_generation()
+    gate.adopt(Primary("example.com", "11111111-2222-4333-8444-555555555555", SECRET, ""))  # moved meanwhile
+    gate.take_settings(200, {"enabled": False}, generation, site)
+    assert gate.settings is None and gate.settings_at is None  # the new site's are loaded afresh
+    gate.close()
+
+
+@KINDS
 async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
     stilebase = FakeStilebase()
     h = Harness(kind, stilebase)

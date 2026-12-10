@@ -36,7 +36,7 @@ const MAX_ASKING = 1000;
 // Install keys (SPEC.md section 11).
 const ENROLL_EVERY_MS = 10_000; // at most one enroll call this often
 const MAX_HOSTS = 8; // hosts kept while the key has no primary, the least often seen out
-const REFUSED_EVERY_MS = 30_000; // a refused site key enrolls again at most this often
+const MAX_DROPPED = 64; // dropped hosts whose wait is kept, should they come back
 const COLLECT_HEADER = "stilebase-collect"; // AgentView's signed collector (SPEC.md section 4)
 // A decision cut off by its budget isn't aborted: it runs on, at most this long, so the connection it was opening is
 // there for the next request (aborting it would make every call after an idle spell start, and lose, a new handshake).
@@ -120,14 +120,14 @@ const PASS: GateDecision = { action: "pass", responseHeaders: {}, capture: null 
 
 type Seen = Map<string, { due: number; seen: number }>;
 
-/** The host to drop when there are too many: never the one just seen; one already asked about (waiting for its
- * retry) before one due; then the one seen least often, the least recently seen of those. */
+/** The host to drop when there are too many: never the one just seen; the one seen least often, one already asked
+ * about (waiting for its retry) before one due among those, then the least recently seen. */
 function leastSeen(hosts: Seen, just: string, now: number): string {
   let out: string | null = null;
   let rank = Infinity;
   for (const [host, { due, seen }] of hosts) {
     if (host === just) continue;
-    const r = (due > now ? 0 : Number.MAX_SAFE_INTEGER / 2) + seen;
+    const r = seen * 2 + (due > now ? 0 : 1);
     if (r < rank) [out, rank] = [host, r];
   }
   return out!;
@@ -151,9 +151,11 @@ class SiteGate implements Gate {
   private readonly domain: string | null;
   private primaryHost: string | null = null;
   private primaryAskAt = 0; // when to enroll the primary's host again
-  private refusedAt = 0; // the last time a call with the site key was refused (401) or its site was gone (404)
+  private refusedFor: Site | null = null; // the site key a refusal (401, 404) last enrolled again for: once each
+  private nextEnrollAt = 0; // after a failed enroll call: no enroll call, for any host, before this
   // reported host -> when to ask about it again and how often it was seen, least recently seen first
   private readonly hosts = new Map<string, { due: number; seen: number }>();
+  private readonly droppedDue = new Map<string, number>(); // dropped host -> its wait, kept should it come back
   // the site each hold was decided for (an install key's primary may change before it settles); never on the ticket,
   // which a site may log
   private readonly ticketSites = new WeakMap<Ticket, Site>();
@@ -494,11 +496,16 @@ class SiteGate implements Gate {
   private enroll(host: string, waitUntil?: WaitUntil): void {
     const now = this.now();
     if (host && !this.site) {
-      const known = this.hosts.get(host) ?? { due: 0, seen: 0 };
+      const known = this.hosts.get(host) ?? { due: this.droppedDue.get(host) ?? 0, seen: 0 };
       this.hosts.delete(host);
       this.hosts.set(host, { due: known.due, seen: known.seen + 1 });
-      if (this.hosts.size > MAX_HOSTS) this.hosts.delete(leastSeen(this.hosts, host, now));
+      if (this.hosts.size > MAX_HOSTS) {
+        const out = leastSeen(this.hosts, host, now);
+        this.keepDropped(out, this.hosts.get(out)!.due);
+        this.hosts.delete(out);
+      }
     }
+    if (now < this.nextEnrollAt) return;
     if (this.enrolling && now - this.enrollAt < SETTINGS_TIMEOUT_MS + 500) return;
     if (this.enrollAt && now - this.enrollAt < ENROLL_EVERY_MS) return;
     let target: string | null = null;
@@ -520,6 +527,7 @@ class SiteGate implements Gate {
   private async enrollCall(host: string): Promise<void> {
     const install = this.install!;
     let askAgain: number;
+    let failed = true;
     try {
       const path = `/v1/gate/keys/${install.keyId}/enroll`;
       const response = await this.post(install.secret, path, { host, nonce: newNonce() }, SETTINGS_TIMEOUT_MS);
@@ -530,6 +538,7 @@ class SiteGate implements Gate {
       } else {
         const answer = readEnrollAnswer(await response.json());
         askAgain = answer.askAgainSeconds;
+        failed = false;
         // With STILEBASE_DOMAIN the gate serves that domain's own site, never another site of the account.
         if (this.domain) {
           if (answer.own) this.adopt({ host: this.domain, ...answer.own });
@@ -540,8 +549,10 @@ class SiteGate implements Gate {
       this.report(error);
     }
     const at = this.now() + askAgain * 1000;
+    if (failed) this.nextEnrollAt = at; // Retry-After, or an hour after a 401: for the whole key
     const known = this.hosts.get(host);
     if (known) known.due = at;
+    else if (!this.site) this.keepDropped(host, at); // dropped while it was asked
     if (this.site && (host === this.primaryHost || this.primaryAskAt <= this.now())) this.primaryAskAt = at;
   }
 
@@ -558,15 +569,24 @@ class SiteGate implements Gate {
       this.openUntil = 0;
       this.probeUntil = 0;
     }
-    this.site = { gatewayId: primary.gatewayId, secret: primary.secret };
+    // The same key kept as the same site: a refusal already followed for it isn't followed again.
+    if (this.site?.gatewayId !== primary.gatewayId || this.site.secret !== primary.secret) {
+      this.site = { gatewayId: primary.gatewayId, secret: primary.secret };
+    }
     this.primaryHost = primary.host;
   }
 
+  private keepDropped(host: string, due: number): void {
+    this.droppedDue.delete(host);
+    this.droppedDue.set(host, due);
+    if (this.droppedDue.size > MAX_DROPPED) this.droppedDue.delete(this.droppedDue.keys().next().value!);
+  }
+
   /** A call with the install key's site key was refused (rotated, 401) or its site is gone (archived, 404): enroll
-   * again soon, at most every 30 seconds. */
+   * again as soon as the key may (after a failed enroll call, its wait), once for each site key held. */
   private refused(site: Site): void {
-    if (!this.install || this.site !== site || this.now() - this.refusedAt < REFUSED_EVERY_MS) return;
-    this.refusedAt = this.now();
+    if (!this.install || this.site !== site || this.refusedFor === site) return;
+    this.refusedFor = site;
     this.primaryAskAt = 0;
   }
 

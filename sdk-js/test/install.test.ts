@@ -245,6 +245,49 @@ describe("a gate with an install key", () => {
     expect(toOther).toContain(`/v1/gate/sites/${other}/decide`);
   });
 
+  it("with a revoked key, waits an hour however many calls are refused", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    stilebase.settings = { status: 401 };
+    stilebase.decide = () => ({ status: 401 });
+    stilebase.enroll = () => ({ status: 401 });
+    for (let i = 0; i < 100; i++) {
+      now += 31_000; // past every 30-second wait, for 50 minutes
+      await g.check(at("example.com", "/", GPTBOT));
+      await tick();
+    }
+    expect(stilebase.to(ENROLL)).toHaveLength(2); // the first, and one after the site key was refused
+  });
+
+  it("after a failed enroll call, asks about no host until its wait is over", async () => {
+    stilebase.enroll = () => ({ status: 429, headers: { "retry-after": "600" } });
+    const g = gate();
+    for (let i = 0; i < 50; i++) {
+      await g.check(at(`h${i % 5}.example.com`));
+      await tick();
+      now += 10_000; // 500 seconds in all
+    }
+    expect(stilebase.to(ENROLL)).toHaveLength(1);
+    now += 100_000;
+    await g.check(at("h0.example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+  });
+
+  it("asks about the site's own host no sooner than its retry_seconds, whatever other hosts come", async () => {
+    stilebase.enroll = () => ({ status: 200, body: { status: "waiting", retry_seconds: 600, reason: "Add it?" } });
+    const g = gate();
+    await g.check(at("example.com"));
+    await tick();
+    for (let i = 0; i < 30; i++) {
+      now += 5_000; // 150 seconds: two new made-up hosts every 10 seconds, and the site's own
+      await g.check(at(`r${i}.example.com`));
+      await g.check(at("example.com"));
+      await tick();
+    }
+    expect(stilebase.to(ENROLL).filter((c) => c.body!.host === "example.com")).toHaveLength(1);
+  });
+
   it("enrolls again at once when its site is gone (404), not an hour later", async () => {
     const g = gate();
     await g.check(at("example.com"));
