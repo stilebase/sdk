@@ -293,8 +293,7 @@ The host the gate reports and proves (conformance `install_hosts`):
 ```
 
 Stilebase refuses a nonce it has seen for this key for at least ten minutes (longer than a
-timestamp's window), so a copied call can't be sent again. A key Stilebase doesn't know yet (made a moment ago) is
-refused `401` with `Retry-After`; a revoked or unknown one without it.
+timestamp's window), so a copied call can't be sent again.
 
 The answer (`200`, conformance `enroll_answers`):
 
