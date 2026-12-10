@@ -27,6 +27,10 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
 
 ## Both SDKs
 
+- **Several sites per gate with an install key** (0.3.x). 0.3 serves one primary site per gate: a gate that serves
+  more domains (`STILEBASE_DOMAINS`) would enroll each and pick the site key by the request's host. *Waits:* deferred
+  when 0.3 was planned (December 10, 2026); one site per gate covers the first installs.
+
 - **Releases: check that Stilebase serves the version's calls** (priority: medium). A gate whose calls fail lets
   everyone through, so a version published before Stilebase's production API (`https://stilebase.com`, the SDKs'
   default) serves its calls would let every agent read free, and sites would log errors that don't say why (a missing
