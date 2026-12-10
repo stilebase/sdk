@@ -75,15 +75,26 @@ describe("failed enroll calls", () => {
 let stilebase: FakeStilebase;
 let now: number;
 let errors: string[];
-const gate = (options: Parameters<typeof createGate>[0] = {}) =>
-  createGate({ key: INSTALL_KEY, apiUrl: API, fetch: stilebase.fetch, now: () => now, onError: (e) => errors.push(e.message), ...options });
+let background: Promise<unknown>[];
+// Each check's background calls (enroll, settings) are collected, so `tick` waits for them rather than for a guess at
+// how many turns signing and the fake's answer take.
+const gate = (options: Parameters<typeof createGate>[0] = {}) => {
+  const g = createGate({ key: INSTALL_KEY, apiUrl: API, fetch: stilebase.fetch, now: () => now, onError: (e) => errors.push(e.message), ...options });
+  const check = g.check.bind(g);
+  g.check = (request, waitUntil) => check(request, waitUntil ?? ((p: Promise<unknown>) => void background.push(p)));
+  return g;
+};
 const at = (host: string, path = "/", headers: Record<string, string> = BROWSER) => request(path, { host, ...headers });
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const tick = async () => {
+  while (background.length > 0) await Promise.allSettled(background.splice(0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 beforeEach(() => {
   stilebase = new FakeStilebase();
   now = NOW;
   errors = [];
+  background = [];
 });
 
 describe("a gate with an install key", () => {
