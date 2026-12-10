@@ -539,14 +539,17 @@ class SiteGate implements Gate {
         askAgain = failedRetrySeconds(response.status, response.headers.get("retry-after"));
         this.report(new Error(`Stilebase answered the install key's enroll call ${response.status}`));
       } else {
-        const answer = readEnrollAnswer(await response.json());
+        // A body that isn't JSON (a proxy's page, say) is unreadable like any other: its Retry-After still holds.
+        const answer = readEnrollAnswer(await response.json().catch(() => undefined));
         failed = !answer.readable;
         askAgain = failed ? failedRetrySeconds(200, response.headers.get("retry-after")) : answer.askAgainSeconds;
         if (failed) this.report(new Error("Stilebase's answer to the install key's enroll call isn't one this version reads"));
         // With STILEBASE_DOMAIN the gate serves that domain's own site, never another site of the account.
-        if (this.domain) {
-          if (answer.own) this.adopt({ host: this.domain, ...answer.own });
-        } else if (answer.primary) this.adopt(answer.primary);
+        const named = this.domain ? answer.own && { host: this.domain, ...answer.own } : answer.primary;
+        if (named) this.adopt(named);
+        // The site key held was refused and Stilebase names no site now (its gateway archived, say): leave it, and
+        // report the hosts this gate serves again.
+        else if (!failed && this.site && this.refusedFor === this.site) this.leave();
       }
     } catch (error) {
       askAgain = failedRetrySeconds(0, null);
@@ -580,6 +583,22 @@ class SiteGate implements Gate {
       this.site = { gatewayId: primary.gatewayId, secret: primary.secret };
     }
     this.primaryHost = primary.host;
+  }
+
+  /** No site for now: everyone passes, and the hosts seen are reported again (as before the first site). */
+  private leave(): void {
+    this.settings = null;
+    this.settingsAt = 0;
+    this.settingsLoading = null;
+    this.settingsApplied = ++this.settingsStarted;
+    this.remembered.clear();
+    this.asking.clear();
+    this.failures = 0;
+    this.openUntil = 0;
+    this.probeUntil = 0;
+    this.site = null;
+    this.primaryHost = null;
+    this.primaryAskAt = 0;
   }
 
   private keepDropped(host: string, due: number): void {

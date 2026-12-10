@@ -306,7 +306,7 @@ The answer (`200`, conformance `enroll_answers`):
 | Field | Meaning |
 | --- | --- |
 | `status` | `ready`, `verifying`, `failed`, `ignored`, `claimed` or `waiting`: about the host reported |
-| `retry_seconds` | When to ask about this host again (the gate waits at least 30 seconds) |
+| `retry_seconds` | When to ask about this host again (the gate waits at least 30 seconds and at most a day) |
 | `gateway_id`, `site_key` | With `ready`: the host's site, and its site key |
 | `primary` | `{"host", "gateway_id", "site_key"}`: the key's primary site, when it has one |
 | `reason` | With `waiting`, `failed` and `ignored`: why, in words for the owner |
@@ -336,9 +336,10 @@ come later (0.3.x).
   key was rotated: the new answer carries the new key) or answered `404` (the site was archived or removed: the new
   answer names the key's primary now, if any), once for each site key it holds. A refusal that comes while an enroll
   call is out wins over that call's `retry_seconds`: the gate asks again as soon as it may. Until then it keeps the key it
-  has.
-- **Refused or failed enroll calls** (`401`, any other status, a timeout, a `200` whose body isn't a JSON object or
-  has no known `status`): the gate keeps what it holds and asks again after the answer's `Retry-After` seconds when it's a
+  has. When the answer after a refusal names no site (no primary; with `STILEBASE_DOMAIN`, not that domain's own site),
+  the gate leaves the site it held: everyone passes, and it reports the hosts it sees again, as before its first site.
+- **Refused or failed enroll calls** (`401`, any other status, a timeout, a `200` whose body isn't JSON, or isn't an
+  object with a known `status` string): the gate keeps what it holds and asks again after the answer's `Retry-After` seconds when it's a
   number (at least 30, at most 3600), else 60 seconds, or 3600 after a `401` without one. That wait holds every enroll
   call of the key, for any host, a refusal's included.
 - **The first request** of a process waits for one enroll call and the primary's settings, within the 3 seconds of

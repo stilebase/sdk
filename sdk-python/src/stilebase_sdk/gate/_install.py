@@ -9,7 +9,7 @@ import hmac
 import math
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -19,6 +19,7 @@ from ._signing import parse_site_key
 PROOF_PATH = "/.well-known/stilebase-verify.txt"
 MIN_RETRY_SECONDS = 30
 UNREADABLE_RETRY_SECONDS = 60
+MAX_RETRY_SECONDS = 86400  # a day: a later retry_seconds is read as a day
 INSTALL_KEY = re.compile(r"^sbi_([0-9a-f]{32})_([0-9a-f]{64})$")
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _SIGNATURE = re.compile(r"^[0-9a-f]{64}$")
@@ -87,8 +88,8 @@ class Primary:
 
     host: str
     gateway_id: str
-    secret: str
-    site_key: str
+    secret: str = field(repr=False)
+    site_key: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -101,13 +102,16 @@ class EnrollAnswer:
 
 def read_enroll_answer(document: Any) -> EnrollAnswer:
     """The primary site an enroll answer names, and when to ask again about the host reported."""
-    if not isinstance(document, dict) or document.get("status") not in _STATUSES:
+    status = document.get("status") if isinstance(document, dict) else None
+    if not isinstance(status, str) or status not in _STATUSES:
         return EnrollAnswer(None, UNREADABLE_RETRY_SECONDS, readable=False)
     retry = document.get("retry_seconds")
     ask_again = UNREADABLE_RETRY_SECONDS
-    if isinstance(retry, (int, float)) and not isinstance(retry, bool) and math.isfinite(retry):
-        ask_again = max(MIN_RETRY_SECONDS, math.ceil(retry))
-    own = _primary({**document, "host": ""}) if document.get("status") == "ready" else None
+    if isinstance(retry, int) and not isinstance(retry, bool):
+        ask_again = min(MAX_RETRY_SECONDS, max(MIN_RETRY_SECONDS, retry))
+    elif isinstance(retry, float) and math.isfinite(retry):
+        ask_again = min(MAX_RETRY_SECONDS, max(MIN_RETRY_SECONDS, math.ceil(retry)))
+    own = _primary({**document, "host": ""}) if status == "ready" else None
     return EnrollAnswer(_primary(document.get("primary")), ask_again, own)
 
 
@@ -127,7 +131,7 @@ def failed_retry_seconds(status: int, retry_after: str | None) -> int:
     """A failed enroll call's wait: the answer's Retry-After (30 to 3600), else 60, or 3600 after a 401."""
     given = retry_after.strip() if retry_after is not None else ""
     if given.isascii() and given.isdigit():
-        return min(3600, max(MIN_RETRY_SECONDS, int(given)))
+        return min(3600, max(MIN_RETRY_SECONDS, int(given) if len(given) <= 6 else 3600))
     return 3600 if status == 401 else UNREADABLE_RETRY_SECONDS
 
 

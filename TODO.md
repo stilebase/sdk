@@ -101,6 +101,10 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
   Per-package environments (`release-npm` for `sdk-js-v*`, `release-pypi` for `sdk-py-v*`), each publisher registered
   to its own, would tie each to its tags. *Waits:* the admins chose no environment; write access is kept to them
   (CLAUDE.md, "Releases").
+- **A capture is sent to the site the gate serves when it's sent, not the one that decided it** (install keys, 0.3
+  review). After the gate moves to another site (an enroll answer names a new primary), a capture token issued by the
+  old site is posted to the new one and refused there: one AgentView sample lost. *Waits:* no money or access involved,
+  and a move between sites is rare. Fix: keep the deciding site on each queued capture, or drop the queue on a move.
 
 ## At Stilebase, not in the SDKs
 

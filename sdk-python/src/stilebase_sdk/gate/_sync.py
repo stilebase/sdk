@@ -196,7 +196,8 @@ class SyncGate(Engine):
 
     def _load_settings(self) -> None:
         site, generation = self.site_and_generation()
-        assert site is not None
+        if site is None:  # the site was left before this load started
+            return
         try:
             # httpx's sync client has no overall deadline: its steps share the 3 s, so the whole load stays near it (a
             # read that trickles in byte by byte can still run longer: TODO.md).

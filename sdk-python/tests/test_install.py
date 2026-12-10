@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import threading
 import time
 from typing import Any
 from urllib.parse import quote
@@ -13,6 +14,7 @@ import pytest
 
 from stilebase_sdk.gate import AsyncGate, GateOptions, GateRequest, Hold, Pass, Respond, SyncGate
 from stilebase_sdk.gate._install import (
+    EnrollAnswer,
     Primary,
     bare_domain,
     failed_retry_seconds,
@@ -92,6 +94,35 @@ def test_a_failed_enroll_call_waits_for_retry_after_within_bounds() -> None:
     assert failed_retry_seconds(503, "soon") == 60
     assert failed_retry_seconds(401, None) == 3600
     assert failed_retry_seconds(0, None) == 60
+    assert failed_retry_seconds(503, "9" * 5000) == 3600  # never int()'s digit limit
+
+
+def test_reads_any_enroll_answer_without_raising() -> None:
+    assert not read_enroll_answer({"status": ["ready"]}).readable
+    assert not read_enroll_answer({"status": {"a": 1}}).readable
+    assert read_enroll_answer({"status": "waiting", "retry_seconds": 10**400}).ask_again_seconds == 86400
+
+
+def test_never_shows_a_site_key_or_secret_in_its_repr() -> None:
+    primary = Primary("example.com", GATEWAY_ID, SECRET, KEY)
+    shown = repr(primary) + repr(EnrollAnswer(primary, 60, primary))
+    assert SECRET not in shown and KEY not in shown
+
+
+def test_a_refusal_waits_for_an_enroll_answer_being_taken() -> None:
+    """Sync gates: a refusal on one thread is never overwritten by an enroll answer taken on another meanwhile."""
+    gate = SyncGate(GateOptions(key=INSTALL_KEY, api_url=API, on_error=lambda _: None))
+    gate.adopt(Primary("example.com", GATEWAY_ID, SECRET, KEY))
+    site = gate.site
+    with gate._enroll_lock:  # an enroll answer being taken
+        refusal = threading.Thread(target=gate.refused, args=(site,))
+        refusal.start()
+        refusal.join(0.05)
+        assert refusal.is_alive()
+        gate.primary_ask_at = 3600.0  # what the answer writes
+    refusal.join()
+    assert gate.primary_ask_at == 0.0
+    gate.close()
 
 
 # The gates
@@ -294,7 +325,7 @@ def test_settings_for_a_site_the_gate_has_left_never_apply() -> None:
 
 
 @KINDS
-@pytest.mark.parametrize("body", [{"status": "surprise"}, "<html>Bad gateway</html>"])
+@pytest.mark.parametrize("body", [{"status": "surprise"}, "<html>Bad gateway</html>", {"status": ["ready"]}])
 async def test_takes_an_answer_it_cant_read_as_a_failed_call_for_every_host(kind: str, body: Any) -> None:
     stilebase = FakeStilebase(enroll=(200, body))
     h = Harness(kind, stilebase)
@@ -342,6 +373,28 @@ async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
     await h.check(at("example.com"))
     await h.settled()
     assert len(h.enrolled()) == 2
+
+
+@KINDS
+async def test_leaves_its_site_when_its_key_is_refused_and_stilebase_names_none_now(kind: str) -> None:
+    stilebase = FakeStilebase()
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.settings_answer = (404, {})  # archived
+    stilebase.enroll = (200, {"status": "waiting", "retry_seconds": 600})  # no primary now
+    h.clock.at += 301
+    await h.check(at("example.com"))
+    await h.settled()
+    h.clock.at += 1
+    await h.check(at("example.com"))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+    decides = len(stilebase.to("decide"))
+    h.clock.at += 11
+    assert isinstance(await h.check(at("shop.example.org", "/", GPTBOT)), Pass)
+    await h.settled()
+    assert len(stilebase.to("decide")) == decides  # no site: nobody asked about
+    assert h.enrolled()[-1]["host"] == "shop.example.org"  # the host it serves, reported
 
 
 @KINDS

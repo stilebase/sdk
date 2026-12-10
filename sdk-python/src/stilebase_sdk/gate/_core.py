@@ -693,23 +693,30 @@ class Engine:
     def take_enroll(self, host: str, status: int | None, retry_after: str | None, body: Any) -> None:
         """An enroll call's outcome (status None: it failed). Never raises."""
         try:
-            answer = EnrollAnswer(None, failed_retry_seconds(status or 0, retry_after))
             failed = status != 200
-            if status == 200:
-                answer = read_enroll_answer(body)
-                if not answer.readable:  # a failed call: Retry-After, else a minute, for the whole key
-                    failed = True
-                    answer = EnrollAnswer(None, failed_retry_seconds(200, retry_after), readable=False)
+            try:
+                answer = read_enroll_answer(body) if status == 200 else EnrollAnswer(None, 0, readable=False)
+            except Exception:  # never expected: read as unreadable
+                answer = EnrollAnswer(None, 0, readable=False)
+            if not answer.readable:  # a failed call: Retry-After, else a minute (an hour after a 401), for the whole key
+                failed = True
+                answer = EnrollAnswer(None, failed_retry_seconds(status or 0, retry_after), readable=False)
+                if status == 200:
                     self.report(GateError("Stilebase's answer to the install key's enroll call isn't one this version reads"))
-            elif status is not None:
+            if status is not None and status != 200:
                 self.report(GateError(f"Stilebase answered the install key's enroll call {status}"))
             now = self.options.clock()
             with self._enroll_lock:
+                named = answer.primary
                 if self.domain:  # STILEBASE_DOMAIN: that domain's own site, never another of the account
-                    if answer.own is not None:
-                        self.adopt(Primary(self.domain, answer.own.gateway_id, answer.own.secret, answer.own.site_key))
-                elif answer.primary is not None:
-                    self.adopt(answer.primary)
+                    own = answer.own
+                    named = None if own is None else Primary(self.domain, own.gateway_id, own.secret, own.site_key)
+                if named is not None:
+                    self.adopt(named)
+                elif not failed and self.site is not None and self.refused_for == self.site:
+                    # The site key held was refused and Stilebase names no site now (its gateway archived, say): leave
+                    # it, and report the hosts this gate serves again.
+                    self._leave()
                 at = now + answer.ask_again_seconds
                 if failed:
                     self.next_enroll_at = at  # Retry-After, or an hour after a 401: for the whole key
@@ -741,6 +748,19 @@ class Engine:
                 self.site = (primary.gateway_id, primary.secret)  # rotated; the same key stays the same site
             self.primary_host = primary.host
 
+    def _leave(self) -> None:
+        """No site for now: everyone passes, and the hosts seen are reported again (as before the first site)."""
+        with self._site_lock:
+            self.site = None
+            self.generation += 1
+            self.settings = None
+            self.settings_at = None
+            self.remembered = RememberCache()
+            self.breaker = Breaker()
+            self.left_site()
+            self.primary_host = None
+            self.primary_ask_at = 0.0
+
     def _keep_dropped(self, host: str, due: float) -> None:
         self.dropped_due.pop(host, None)
         self.dropped_due[host] = due
@@ -753,11 +773,12 @@ class Engine:
     def refused(self, site: tuple[str, str] | None) -> None:
         """A call with the install key's site key was refused (401, rotated) or its site is gone (404, archived): enroll
         again as soon as the key may (after a failed enroll call, its wait), once for each site key held."""
-        if self.install is None or site is None or self.site != site or self.refused_for == site:
-            return
-        self.refused_for = site
-        self.refusals += 1
-        self.primary_ask_at = 0.0
+        with self._enroll_lock:  # never lost to an enroll answer taken on another thread meanwhile
+            if self.install is None or site is None or self.site != site or self.refused_for == site:
+                return
+            self.refused_for = site
+            self.refusals += 1
+            self.primary_ask_at = 0.0
 
     def cold_wait(self) -> float:
         """How long a cold start may still wait for its first enroll call and the settings (0: none left)."""

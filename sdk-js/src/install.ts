@@ -11,6 +11,7 @@ const DOMAIN_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const STATUSES = new Set(["ready", "verifying", "failed", "ignored", "claimed", "waiting"]);
 export const MIN_RETRY_SECONDS = 30;
 export const UNREADABLE_RETRY_SECONDS = 60;
+export const MAX_RETRY_SECONDS = 86400; // a day: a later retry_seconds is read as a day
 
 /** The key's id (with dashes) and secret in an install key (`sbi_<32 hex>_<64 hex>`), or null when it isn't one. */
 export function parseInstallKey(key: string): { keyId: string; secret: string } | null {
@@ -80,7 +81,10 @@ export function readEnrollAnswer(document: unknown): EnrollAnswer {
     return { primary: null, own: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS, readable: false };
   }
   const retry = document.retry_seconds;
-  const askAgainSeconds = typeof retry === "number" && Number.isFinite(retry) ? Math.max(MIN_RETRY_SECONDS, Math.ceil(retry)) : UNREADABLE_RETRY_SECONDS;
+  const askAgainSeconds =
+    typeof retry === "number" && Number.isFinite(retry)
+      ? Math.min(MAX_RETRY_SECONDS, Math.max(MIN_RETRY_SECONDS, Math.ceil(retry)))
+      : UNREADABLE_RETRY_SECONDS;
   return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, askAgainSeconds, readable: true };
 }
 

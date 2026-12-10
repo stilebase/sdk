@@ -305,6 +305,43 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL)).toHaveLength(2);
   });
 
+  it("keeps the Retry-After of an answer that isn't JSON", async () => {
+    stilebase.enroll = () => ({ status: 200, body: "<html>Down for maintenance</html>", headers: { "retry-after": "900" } });
+    const g = gate();
+    await g.check(at("a.example.com"));
+    await tick();
+    for (let i = 0; i < 80; i++) {
+      now += 10_000; // 800 seconds in all
+      await g.check(at(`h${i % 5}.example.com`));
+      await tick();
+    }
+    expect(stilebase.to(ENROLL)).toHaveLength(1);
+    now += 110_000;
+    await g.check(at("h0.example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+  });
+
+  it("leaves its site when its key is refused and Stilebase names none now, and reports hosts again", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    stilebase.settings = { status: 404 }; // archived
+    stilebase.enroll = () => ({ status: 200, body: { status: "waiting", retry_seconds: 600 } }); // no primary now
+    now += 301_000;
+    await g.check(at("example.com"));
+    await tick();
+    now += 1_000;
+    await g.check(at("example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+    const decides = stilebase.to(DECIDE).length;
+    now += 11_000;
+    expect(await g.check(at("shop.example.org", "/", GPTBOT))).toMatchObject({ action: "pass" });
+    await tick();
+    expect(stilebase.to(DECIDE)).toHaveLength(decides); // no site: nobody asked about
+    expect(stilebase.to(ENROLL).at(-1)!.body!.host).toBe("shop.example.org"); // the host it serves, reported
+  });
+
   it("asks again soon when its site key is refused while an enroll call is out", async () => {
     const g = gate();
     await g.check(at("example.com"));

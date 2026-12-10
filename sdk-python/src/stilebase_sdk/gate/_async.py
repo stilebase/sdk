@@ -221,7 +221,8 @@ class AsyncGate(Engine):
 
     async def _load_settings(self) -> None:
         site, generation = self.site_and_generation()
-        assert site is not None
+        if site is None:  # the site was left before this load started
+            return
         try:
             url = self.api + self.path("settings", site)
             fetch = self.http.get(url, headers=self.settings_headers(site), timeout=SETTINGS_TIMEOUT)
