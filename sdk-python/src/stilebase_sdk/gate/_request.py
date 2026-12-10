@@ -24,6 +24,7 @@ class GateRequest:
     ip: str | None = None  # the visitor's address, as far as it can be trusted (the ip_header option)
     asn: int | None = None  # what the edge knows (Cloudflare's request.cf), when there is an edge
     http_protocol: str | None = None
+    host: str | None = None  # the host the request came to; None: the Host header (install keys only)
     _index: dict[str, str] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:

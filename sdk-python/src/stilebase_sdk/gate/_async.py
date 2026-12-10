@@ -22,6 +22,7 @@ from ._core import (
     Copy,
     Decision,
     Engine,
+    EnrollCall,
     GateOptions,
     Hold,
     Settings,
@@ -33,6 +34,7 @@ from ._core import (
     not_payable,
     read_answer,
     unknown_payment,
+    with_host,
 )
 from ._http import KEEP_CONNECTING, LIMITS, budget, kept
 from ._request import GateRequest
@@ -53,27 +55,44 @@ class AsyncGate(Engine):
         self._asking: dict[str, tuple[asyncio.Future[Answer], float]] = {}
         self._captures: asyncio.Queue[dict[str, Any]] | None = None
         self._capturing: asyncio.Task[None] | None = None
+        self._first_enroll: asyncio.Task[None] | None = None
 
     async def check(self, request: GateRequest) -> Decision:
         if not self.active:
             return PASS
         asking: Asking | None = None
         answered = False
+        host: str | None = None
+        site: tuple[str, str] | None = None
         try:
-            settings = await self._settings()
+            cold: float | None = None
+            if self.install is not None:
+                host = self.reported_host(request)
+                proof = self.proof(request, host)
+                if proof is not None:
+                    return proof
+                self._enroll(host)
+                # A cold start waits for its first enroll call and then the settings, within SETTINGS_TIMEOUT in all.
+                if self.site is None and self._first_enroll is not None and self.cold_wait() > 0:
+                    await asyncio.wait({self._first_enroll}, timeout=self.cold_wait())
+                    cold = self.cold_wait()
+                if self.site is None:
+                    return PASS
+            site = self.site  # decided, and any hold settled, for this one
+            settings = await self._settings(cold)
             before = self.before_asking(request, settings)
             if not isinstance(before, Asking) or settings is None:
                 return before if not isinstance(before, Asking) else PASS
             asking = before
-            body = decide_body(request, settings, self.options.assume_https)
+            body = with_host(decide_body(request, settings, self.options.assume_https), host)
             payment = request.payment is not None
             collector = bool(request.header(COLLECT_HEADER))
             if payment or collector or request.method.upper() not in ("GET", "HEAD") or asking.probe:
                 # Only reads without a payment share an answer; a probe asks alone; Stilebase's AgentView collector
                 # never shares one (its pass is its own, and a visitor's 402 isn't its answer).
-                answer = await self._ask("decide", body, settings.settle_timeout if payment else settings.timeout)
+                answer = await self._ask("decide", body, site, settings.settle_timeout if payment else settings.timeout)
                 answered = True
-                return self.after_asking(request, settings, body, answer, asking)
+                return self.after_asking(request, settings, body, answer, asking, site)
             key = f"{request.method.upper()} {asking.key}"
             loop = asyncio.get_running_loop()
             shared = self._asking.get(key)
@@ -88,19 +107,19 @@ class AsyncGate(Engine):
                     answer = await asyncio.wait_for(asyncio.shield(shared[0]), settings.timeout)
                 except asyncio.TimeoutError:
                     answer = UNUSABLE
-                return self.after_asking(request, settings, body, answer, None) if answer.usable else PASS
+                return self.after_asking(request, settings, body, answer, None, site) if answer.usable else PASS
             future: asyncio.Future[Answer] = loop.create_future()
             self._asking[key] = (future, loop.time())
             answer = UNUSABLE  # what waiters get if this request is cancelled: they pass, and nothing is counted
             try:
-                answer = await self._ask("decide", body, settings.timeout)
+                answer = await self._ask("decide", body, site, settings.timeout)
                 answered = True
             finally:
                 if self._asking.get(key, (None, 0.0))[0] is future:
                     self._asking.pop(key, None)
                 if not future.done():
                     future.set_result(answer)
-            return self.after_asking(request, settings, body, answer, asking)
+            return self.after_asking(request, settings, body, answer, asking, site)
         except Exception as error:
             self.report(error)
             return unknown_payment() if request.payment is not None else PASS
@@ -115,9 +134,13 @@ class AsyncGate(Engine):
             return not_payable()
         try:
             settings = self.settings or Settings()
-            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)})
+            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             request = self.http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             answer = await asyncio.wait_for(request, settings.settle_timeout)
+            if answer.status_code in (401, 404):
+                self.refused(hold.site)
+            elif answer.status_code == 200:
+                self.accepted(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
             self.report(error)
@@ -152,11 +175,12 @@ class AsyncGate(Engine):
             self._http = httpx.AsyncClient(transport=self.options.transport, follow_redirects=False, limits=LIMITS)
         return self._http
 
-    async def _ask(self, name: str, body: dict[str, Any], seconds: float) -> Answer:
+    async def _ask(self, name: str, body: dict[str, Any], site: tuple[str, str] | None, seconds: float) -> Answer:
         """One call to Stilebase within `seconds`, connecting included; anything wrong is UNUSABLE. Past its budget the
         call isn't cancelled: it runs on in the background (at most KEEP_CONNECTING), keeping its connection."""
         try:
-            url, data, headers = self.signed_post(name, body)
+            site = site or self.site
+            url, data, headers = self.signed_post(name, body, site)
             post = self.http.post(url, content=data, headers=headers, timeout=kept(seconds))  # httpx's: per step
             call = asyncio.get_running_loop().create_task(asyncio.wait_for(post, max(seconds, KEEP_CONNECTING)))
             self._tasks.add(call)
@@ -167,6 +191,10 @@ class AsyncGate(Engine):
                 self.report(TimeoutError(f"Stilebase didn't answer within {round(seconds * 1000)} ms"))
                 return UNUSABLE
             answer = call.result()
+            if answer.status_code in (401, 404):
+                self.refused(site)
+            elif answer.status_code == 200:
+                self.accepted(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
             self.report(error)
@@ -175,9 +203,17 @@ class AsyncGate(Engine):
             self.report(error)
             return UNUSABLE
 
-    async def _settings(self) -> Settings | None:
+    def left_site(self) -> None:
+        self._asking.clear()  # decisions shared for the old gateway
+        self._settings_task = None  # its load runs on, dropped when it ends; the new gateway's starts afresh
+
+    async def _settings(self, wait: float | None = None) -> Settings | None:
+        """`wait`: what's left of a cold start's budget (install keys); None: the usual SETTINGS_TIMEOUT."""
         if self.settings_at is None:
-            await asyncio.wait({self._load()}, timeout=SETTINGS_TIMEOUT + 0.1)  # this request's deadline, never the load's
+            seconds = SETTINGS_TIMEOUT + 0.1 if wait is None else wait
+            load = self._load()
+            if seconds > 0:
+                await asyncio.wait({load}, timeout=seconds)  # this request's deadline, never the load's
         elif self.settings_due():
             self._load()
         return self.settings
@@ -189,13 +225,39 @@ class AsyncGate(Engine):
         return self._settings_task
 
     async def _load_settings(self) -> None:
+        site, generation = self.site_and_generation()
+        if site is None:  # the site was left before this load started
+            return
         try:
-            fetch = self.http.get(self.api + self.path("settings"), headers=self.settings_headers(), timeout=SETTINGS_TIMEOUT)
+            url = self.api + self.path("settings", site)
+            fetch = self.http.get(url, headers=self.settings_headers(site), timeout=SETTINGS_TIMEOUT)
             answer = await asyncio.wait_for(fetch, SETTINGS_TIMEOUT)  # 3 s in all, however slowly it arrives
-            self.take_settings(answer.status_code, json_body(answer.content))
+            self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            self.settings_at = self.options.clock()
+            self.tried_settings(generation)
             self.report(error)  # keep the last good settings, if any
+
+    def _enroll(self, host: str) -> None:
+        """Reports a host when one is due (SPEC.md, section 11), in a task of its own."""
+        target = self.enroll_target(host)
+        if target is not None:
+            task = self._spawn(self._enroll_call(target))
+            if self._first_enroll is None:
+                self._first_enroll = task
+
+    async def _enroll_call(self, call: EnrollCall) -> None:
+        status: int | None = None
+        retry_after: str | None = None
+        body: Any = None
+        try:
+            url, data, headers = self.enroll_post(call.host)
+            posting = self.http.post(url, content=data, headers=headers, timeout=SETTINGS_TIMEOUT)
+            answer = await asyncio.wait_for(posting, SETTINGS_TIMEOUT)
+            status, retry_after, body = answer.status_code, answer.headers.get("retry-after"), json_body(answer.content)
+        except Exception as error:
+            self.report(error)
+        finally:
+            self.take_enroll(call, status, retry_after, body)
 
     async def _send_captures(self) -> None:
         assert self._captures is not None

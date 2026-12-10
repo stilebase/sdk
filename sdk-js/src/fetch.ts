@@ -31,6 +31,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
         ...options,
         key: options.key ?? fromEnv(rest[0], "STILEBASE_KEY"),
         apiUrl: options.apiUrl ?? fromEnv(rest[0], "STILEBASE_API_URL"),
+        domain: options.domain ?? fromEnv(rest[0], "STILEBASE_DOMAIN"),
         disabled: options.disabled ?? (switchedOff(fromEnv(rest[0], "STILEBASE_DISABLED")) ? true : undefined),
       },
       "fetch",
@@ -78,9 +79,11 @@ function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGat
   }
   let path = "/";
   let scheme = "https";
+  let host: string | null = null;
   try {
     const url = new URL(request.url);
     path = url.pathname + url.search;
+    host = url.host;
     scheme = url.protocol.replace(":", "");
   } catch {
     // a URL that doesn't parse: the root, over https
@@ -89,6 +92,7 @@ function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGat
     method: request.method,
     path,
     scheme,
+    host,
     headers: [...request.headers],
     ip: normalizeIp(ip),
     httpProtocol: cf?.httpProtocol ?? null,

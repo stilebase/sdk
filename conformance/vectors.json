@@ -1237,5 +1237,236 @@
         "body": "{\"error\":\"answer_not_payable\"}"
       }
     }
-  }
+  },
+  "install_keys": {
+    "valid": [
+      {
+        "key": "sbi_6f1c2b3a4d5e4f608a7b9c0d1e2f3a4b_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+        "key_id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "secret": "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b"
+      },
+      {
+        "key": "  sbi_6f1c2b3a4d5e4f608a7b9c0d1e2f3a4b_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b\n",
+        "key_id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "secret": "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b"
+      }
+    ],
+    "invalid": [
+      "sbi_6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+      "sbi_6f1c2b3a4d5e4f608a7b9c0d1e2f3a4b",
+      "sbi_6f1c2b3a4d5e4f608a7b9c0d1e2f3a4b_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2",
+      "sbi_6F1C2B3A4D5E4F608A7B9C0D1E2F3A4B_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+      "SBI_6f1c2b3a4d5e4f608a7b9c0d1e2f3a4b_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+      "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b"
+    ]
+  },
+  "install_hosts": {
+    "from_request": [
+      {
+        "host": "example.com",
+        "reported": "example.com"
+      },
+      {
+        "host": "Example.COM",
+        "reported": "example.com"
+      },
+      {
+        "host": "  shop.example.com  ",
+        "reported": "shop.example.com"
+      },
+      {
+        "host": "example.com.",
+        "reported": "example.com"
+      },
+      {
+        "host": "example.com:443",
+        "reported": "example.com"
+      },
+      {
+        "host": "example.com:80",
+        "reported": "example.com"
+      },
+      {
+        "host": "example.com.:443",
+        "reported": "example.com"
+      },
+      {
+        "host": "example.com:8080",
+        "reported": "example.com:8080"
+      },
+      {
+        "host": "example.com.:8080",
+        "reported": "example.com:8080"
+      },
+      {
+        "host": "localhost:3000",
+        "reported": "localhost:3000"
+      },
+      {
+        "host": "[2001:db8::1]:443",
+        "reported": "[2001:db8::1]"
+      },
+      {
+        "host": "203.0.113.7",
+        "reported": "203.0.113.7"
+      }
+    ],
+    "domain_setting": {
+      "valid": [
+        {
+          "value": "example.com",
+          "reported": "example.com"
+        },
+        {
+          "value": " Shop.Example.com ",
+          "reported": "shop.example.com"
+        }
+      ],
+      "invalid": [
+        "https://example.com",
+        "example.com/",
+        "example.com:443",
+        "exa mple.com",
+        "",
+        "example.com/path"
+      ]
+    }
+  },
+  "challenges": {
+    "answered": [
+      {
+        "secret": "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+        "host": "example.com",
+        "n": "3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e",
+        "s": "b8ae53e8ccb920448500af5b53011f78cce7cd03e781f6170e6b085c53d50ccb",
+        "body": "stilebase-verify=50c3f59b2b89ea1b4767066559dd52f8d469ac4b7401eca9dcba710549a8b85e"
+      },
+      {
+        "secret": "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+        "host": "www.example.com",
+        "n": "n-1_A",
+        "s": "056e586a9ee85e2f17df3ccf5121d2c022cbfeba19204483e984ccb3f0f32276",
+        "body": "stilebase-verify=4a5beeb3655ebd05be886bfd7c312c054f207581cf18affe4b060f8d11a0b28a"
+      },
+      {
+        "secret": "sbisec_5b9e2f0c7a1d4e8b3c6f9a2d5e8b1c4f7a0d3e6b9c2f5a8d1e4b7c0f3a6d9e2b",
+        "host": "shop.example.co.uk",
+        "n": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "s": "f05fc4feac1847b57c69dcca97787ab3da844a9d7a2a96096bf7fbab30aac9ce",
+        "body": "stilebase-verify=024c84c5585322993658f13befc94c0f5e26bcbe63aba32f8a807299347bc198"
+      }
+    ],
+    "passed_to_site": [
+      {
+        "host": "example.com",
+        "query": "",
+        "why": "no challenge"
+      },
+      {
+        "host": "example.com",
+        "query": "n=3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e&s=0000000000000000000000000000000000000000000000000000000000000000",
+        "why": "a wrong s"
+      },
+      {
+        "host": "www.example.com",
+        "query": "n=3f9a1c7e5b2d4f6a8c0e1b3d5f7a9c2e&s=b8ae53e8ccb920448500af5b53011f78cce7cd03e781f6170e6b085c53d50ccb",
+        "why": "signed for another host"
+      },
+      {
+        "host": "example.com",
+        "query": "n=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx&s=f623ee5780864491fc799d2691a751dd121a9e211e41c2e11fa8a8c8495869a4",
+        "why": "n too long"
+      }
+    ]
+  },
+  "enroll_answers": [
+    {
+      "answer": {
+        "status": "ready",
+        "retry_seconds": 3600,
+        "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+        "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b",
+        "primary": {
+          "host": "example.com",
+          "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+          "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+        }
+      },
+      "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b",
+      "ask_again_seconds": 3600
+    },
+    {
+      "answer": {
+        "status": "verifying",
+        "retry_seconds": 30
+      },
+      "site_key": null,
+      "ask_again_seconds": 30
+    },
+    {
+      "answer": {
+        "status": "verifying",
+        "retry_seconds": 5
+      },
+      "site_key": null,
+      "ask_again_seconds": 30
+    },
+    {
+      "answer": {
+        "status": "waiting",
+        "retry_seconds": 600,
+        "reason": "add it?",
+        "primary": {
+          "host": "example.com",
+          "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+          "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+        }
+      },
+      "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b",
+      "ask_again_seconds": 600
+    },
+    {
+      "answer": {
+        "status": "ignored",
+        "retry_seconds": 3600,
+        "reason": "a port: set STILEBASE_DOMAIN"
+      },
+      "site_key": null,
+      "ask_again_seconds": 3600
+    },
+    {
+      "answer": {
+        "status": "surprise",
+        "retry_seconds": 30
+      },
+      "site_key": null,
+      "ask_again_seconds": 60
+    },
+    {
+      "answer": {
+        "status": "ready",
+        "retry_seconds": 3600,
+        "primary": {
+          "host": "example.com"
+        }
+      },
+      "site_key": null,
+      "ask_again_seconds": 3600
+    },
+    {
+      "answer": [],
+      "site_key": null,
+      "ask_again_seconds": 60
+    },
+    {
+      "answer": { "status": ["ready"], "retry_seconds": 3600 },
+      "site_key": null,
+      "ask_again_seconds": 60
+    },
+    {
+      "answer": { "status": "waiting", "retry_seconds": 1e300 },
+      "site_key": null,
+      "ask_again_seconds": 86400
+    }
+  ]
 }

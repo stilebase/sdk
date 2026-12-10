@@ -27,6 +27,10 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
 
 ## Both SDKs
 
+- **Several sites per gate with an install key** (0.3.x). 0.3 serves one primary site per gate: a gate that serves
+  more domains (`STILEBASE_DOMAINS`) would enroll each and pick the site key by the request's host. *Waits:* deferred
+  when 0.3 was planned (December 10, 2026); one site per gate covers the first installs.
+
 - **Releases: check that Stilebase serves the version's calls** (priority: medium). A gate whose calls fail lets
   everyone through, so a version published before Stilebase's production API (`https://stilebase.com`, the SDKs'
   default) serves its calls would let every agent read free, and sites would log errors that don't say why (a missing
@@ -97,6 +101,14 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
   Per-package environments (`release-npm` for `sdk-js-v*`, `release-pypi` for `sdk-py-v*`), each publisher registered
   to its own, would tie each to its tags. *Waits:* the admins chose no environment; write access is kept to them
   (CLAUDE.md, "Releases").
+- **A capture is sent to the site the gate serves when it's sent, not the one that decided it** (install keys, 0.3
+  review). After the gate moves to another site (an enroll answer names a new primary), a capture token issued by the
+  old site is posted to the new one and refused there: one AgentView sample lost. *Waits:* no money or access involved,
+  and a move between sites is rare. Fix: keep the deciding site on each queued capture, or drop the queue on a move.
+- **Python's `Hold` carries the site's signing secret** (install keys, 0.3 review), kept out of its repr only. JS
+  keeps it off the ticket (a site may log it). `dataclasses.asdict(hold)` or `vars(hold)` in a site's own debugging
+  would print it. *Waits:* only code that dumps the gate's internal objects shows it. Fix: keep the site in a
+  `WeakKeyDictionary` keyed by the hold, as JS does with its WeakMap.
 
 ## At Stilebase, not in the SDKs
 
