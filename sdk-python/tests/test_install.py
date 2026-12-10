@@ -376,6 +376,61 @@ async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
 
 
 @KINDS
+async def test_leaves_its_site_only_on_the_answer_to_a_refusal(kind: str) -> None:
+    stilebase = FakeStilebase(decide=(200, REQUIRED_402))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.decide = (401, {})  # a refusal, answered with the same key
+    h.clock.at += 1
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    h.clock.at += 11  # enroll calls at most every 10 seconds
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+    stilebase.decide = (200, REQUIRED_402)
+    stilebase.enroll = (200, {"status": "verifying", "retry_seconds": 600})  # later: none named
+    h.clock.at += 3600
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 3
+    h.clock.at += 1
+    decision = await h.check(at("example.com", "/", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402  # kept
+
+
+@KINDS
+async def test_follows_refusals_again_for_a_site_held_again(kind: str) -> None:
+    stilebase = FakeStilebase(decide=(200, REQUIRED_402))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.settings_answer = (404, {})  # archived: left
+    stilebase.enroll = (200, {"status": "waiting", "retry_seconds": 30})
+    h.clock.at += 301
+    await h.check(at("example.com"))
+    await h.settled()
+    h.clock.at += 1
+    await h.check(at("example.com"))
+    await h.settled()
+    assert h.gate.site is None
+    stilebase.settings_answer = FakeStilebase().settings_answer  # restored, the same key
+    stilebase.enroll = FakeStilebase().enroll
+    h.clock.at += 31
+    await h.check(at("example.com"))
+    await h.settled()
+    assert h.gate.site is not None
+    calls = len(h.enrolled())
+    stilebase.decide = (401, {})  # rotated
+    h.clock.at += 1
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    h.clock.at += 11  # enroll calls at most every 10 seconds
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == calls + 1  # followed at once, not after retry_seconds
+
+
+@KINDS
 async def test_leaves_its_site_when_its_key_is_refused_and_stilebase_names_none_now(kind: str) -> None:
     stilebase = FakeStilebase()
     h = Harness(kind, stilebase)

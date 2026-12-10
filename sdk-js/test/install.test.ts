@@ -322,6 +322,27 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL)).toHaveLength(2);
   });
 
+  it("leaves its site only on the answer to a refusal, not on a later answer naming none", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    stilebase.decide = () => ({ status: 401 }); // a refusal, answered with the same key
+    now += 1_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    now += 11_000; // enroll calls at most every 10 seconds
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+    stilebase.decide = () => ({ status: 200, body: PAYMENT_REQUIRED });
+    stilebase.enroll = () => ({ status: 200, body: { status: "verifying", retry_seconds: 600 } }); // later: none named
+    now += 3_600_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(3);
+    now += 1_000;
+    expect(await g.check(at("example.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 }); // kept
+  });
+
   it("leaves its site when its key is refused and Stilebase names none now, and reports hosts again", async () => {
     const g = gate();
     await g.check(at("example.com"));

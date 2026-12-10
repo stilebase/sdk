@@ -597,6 +597,8 @@ class Engine:
         self.refused_for: tuple[str, str] | None = None  # the site key a refusal last enrolled again for: once each
         self.refusals = 0  # refusals followed, counted: one during an enroll call wins over that call's retry
         self.refusals_at_call = 0  # the count when the enroll call out began
+        self.unanswered = False  # a refusal followed, not yet answered by a readable enroll answer begun after it
+        self.answering_at_call = False  # the call out began after such a refusal
         self.next_enroll_at = 0.0  # after a failed enroll call: no enroll call, for any host, before this
         self.dropped_due: OrderedDict[str, float] = OrderedDict()  # dropped host -> its wait, should it come back
         # reported host -> (when to ask again, how often seen), least recently seen first
@@ -680,6 +682,7 @@ class Engine:
                 self.enroll_at = now
                 self.enrolling = True
                 self.refusals_at_call = self.refusals
+                self.answering_at_call = self.unanswered
                 if self.first_enroll_at is None:
                     self.first_enroll_at = now
             return target
@@ -711,12 +714,15 @@ class Engine:
                 if self.domain:  # STILEBASE_DOMAIN: that domain's own site, never another of the account
                     own = answer.own
                     named = None if own is None else Primary(self.domain, own.gateway_id, own.secret, own.site_key)
+                answers = not failed and self.answering_at_call and self.refusals == self.refusals_at_call
                 if named is not None:
                     self.adopt(named)
-                elif not failed and self.site is not None and self.refused_for == self.site:
-                    # The site key held was refused and Stilebase names no site now (its gateway archived, say): leave
-                    # it, and report the hosts this gate serves again.
+                elif answers and self.site is not None:
+                    # The answer to a refusal names no site (its gateway archived, say): leave the one held, and report
+                    # the hosts this gate serves again. Only that answer: a later one naming none changes nothing.
                     self._leave()
+                if answers:
+                    self.unanswered = False
                 at = now + answer.ask_again_seconds
                 if failed:
                     self.next_enroll_at = at  # Retry-After, or an hour after a 401: for the whole key
@@ -738,6 +744,7 @@ class Engine:
                 # The site first: a load started from here on asks the new one, and only answers for the generation
                 # it read apply.
                 self.site = (primary.gateway_id, primary.secret)
+                self.refused_for = None  # another gateway: its refusals are followed
                 self.generation += 1
                 self.settings = None
                 self.settings_at = None
@@ -752,6 +759,7 @@ class Engine:
         """No site for now: everyone passes, and the hosts seen are reported again (as before the first site)."""
         with self._site_lock:
             self.site = None
+            self.refused_for = None  # held again later, its refusals are followed again
             self.generation += 1
             self.settings = None
             self.settings_at = None
@@ -778,6 +786,7 @@ class Engine:
                 return
             self.refused_for = site
             self.refusals += 1
+            self.unanswered = True
             self.primary_ask_at = 0.0
 
     def cold_wait(self) -> float:

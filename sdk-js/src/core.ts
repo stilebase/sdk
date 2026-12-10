@@ -153,6 +153,7 @@ class SiteGate implements Gate {
   private primaryAskAt = 0; // when to enroll the primary's host again
   private refusedFor: Site | null = null; // the site key a refusal (401, 404) last enrolled again for: once each
   private refusals = 0; // refusals followed, counted: one during an enroll call wins over that call's retry
+  private unanswered = false; // a refusal followed, not yet answered by a readable enroll answer begun after it
   private nextEnrollAt = 0; // after a failed enroll call: no enroll call, for any host, before this
   // reported host -> when to ask about it again and how often it was seen, least recently seen first
   private readonly hosts = new Map<string, { due: number; seen: number }>();
@@ -530,6 +531,7 @@ class SiteGate implements Gate {
     let askAgain: number;
     let failed = true;
     const refusals = this.refusals;
+    const answering = this.unanswered; // this call answers the refusal followed (if no newer one comes meanwhile)
     try {
       const path = `/v1/gate/keys/${install.keyId}/enroll`;
       const source = this.domain ? "domain" : "request"; // a request's Host is the visitor's: never a first site alone
@@ -546,10 +548,12 @@ class SiteGate implements Gate {
         if (failed) this.report(new Error("Stilebase's answer to the install key's enroll call isn't one this version reads"));
         // With STILEBASE_DOMAIN the gate serves that domain's own site, never another site of the account.
         const named = this.domain ? answer.own && { host: this.domain, ...answer.own } : answer.primary;
+        const answers = !failed && answering && this.refusals === refusals;
         if (named) this.adopt(named);
-        // The site key held was refused and Stilebase names no site now (its gateway archived, say): leave it, and
-        // report the hosts this gate serves again.
-        else if (!failed && this.site && this.refusedFor === this.site) this.leave();
+        // The answer to a refusal names no site (its gateway archived, say): leave the one held, and report the hosts
+        // this gate serves again. Only that answer: a later one naming none (a domain re-verifying) changes nothing.
+        else if (answers && this.site) this.leave();
+        if (answers) this.unanswered = false;
       }
     } catch (error) {
       askAgain = failedRetrySeconds(0, null);
@@ -597,6 +601,7 @@ class SiteGate implements Gate {
     this.openUntil = 0;
     this.probeUntil = 0;
     this.site = null;
+    this.refusedFor = null;
     this.primaryHost = null;
     this.primaryAskAt = 0;
   }
@@ -613,6 +618,7 @@ class SiteGate implements Gate {
     if (!this.install || this.site !== site || this.refusedFor === site) return;
     this.refusedFor = site;
     this.refusals++;
+    this.unanswered = true;
     this.primaryAskAt = 0;
   }
 
