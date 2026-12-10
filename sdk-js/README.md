@@ -18,6 +18,11 @@ Set the **site key** from your gateway page in Stilebase (**Reveal secret**). Ke
 STILEBASE_KEY=sbk_…
 ```
 
+**One key for every site (0.3):** instead of a site key, an **install key** (`sbi_…`, Settings → Install in
+Stilebase) finds its site by itself: the gate reports the host it serves, answers Stilebase's check of it, and then
+decides with that site, exactly as with its site key. Until then everyone gets the site. Behind a proxy that doesn't
+pass the `Host` header, set the site's domain: `STILEBASE_DOMAIN=example.com` (or the option `domain`).
+
 Node 20 or later, or any runtime with the Fetch API. The package has no dependencies.
 
 ### Express
@@ -90,7 +95,8 @@ body), and does what Stilebase says:
 
 ```ts
 gate({
-  key: "sbk_…", // default: STILEBASE_KEY
+  key: "sbk_…", // or an install key, sbi_…; default: STILEBASE_KEY
+  domain: "example.com", // with an install key: the site's domain, reported instead of each request's host (default: STILEBASE_DOMAIN)
   ipHeader: "cf-connecting-ip", // the visitor's address from a header your proxy or CDN sets
   assumeHttps: false, // send the scheme your app sees (default: https, as behind a TLS-terminating proxy)
   disabled: true, // pass everyone, ask nothing (default: STILEBASE_DISABLED=1)

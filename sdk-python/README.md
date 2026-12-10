@@ -19,6 +19,11 @@ Set the **site key** from your gateway page in Stilebase (**Reveal secret**). Ke
 STILEBASE_KEY=sbk_…
 ```
 
+**One key for every site (0.3):** instead of a site key, an **install key** (`sbi_…`, Settings → Install in
+Stilebase) finds its site by itself: the gate reports the host it serves, answers Stilebase's check of it, and then
+decides with that site, exactly as with its site key. Until then everyone gets the site. Behind a proxy that doesn't
+pass the `Host` header, set the site's domain: `STILEBASE_DOMAIN=example.com` (or the keyword `domain`).
+
 Python 3.10 or later. The only dependency is `httpx`.
 
 ### FastAPI, Starlette (ASGI)
@@ -79,7 +84,8 @@ lets the request through; a payment whose outcome isn't known gets `503` with `R
 ```python
 GateMiddleware(
     app,
-    key="sbk_…",  # default: STILEBASE_KEY
+    key="sbk_…",  # or an install key, sbi_…; default: STILEBASE_KEY
+    domain="example.com",  # with an install key: the site's domain, reported instead of each request's host
     ip_header="cf-connecting-ip",  # the visitor's address from a header your proxy or CDN sets
     disabled=True,  # let everyone through and ask nothing (default: STILEBASE_DISABLED=1)
     assume_https=False,  # tell Stilebase the scheme the app sees (default: https, as behind a proxy that ends TLS)

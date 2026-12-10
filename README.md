@@ -18,7 +18,8 @@ If Stilebase can't be reached, everyone gets the site as usual: the gate never b
 ## Quick start
 
 1. Create a gateway for your site at [stilebase.com](https://stilebase.com) and copy its **site key**.
-2. Set it on your server: `STILEBASE_KEY=sbk_…`.
+2. Set it on your server: `STILEBASE_KEY=sbk_…`. (From 0.3, an install key, `sbi_…`, serves every site of your
+   account from one value: [SPEC.md](SPEC.md) section 11.)
 3. Add one line:
 
 ```ts

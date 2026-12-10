@@ -54,6 +54,7 @@ class GateMiddleware:
         *,
         key: str | None = None,
         api_url: str | None = None,
+        domain: str | None = None,
         disabled: bool | None = None,
         assume_https: bool = True,
         on_error: Callable[[Exception], None] | None = None,
@@ -66,7 +67,13 @@ class GateMiddleware:
         self.ip_header = ip_header
         self.client_ip = client_ip
         options = GateOptions(
-            key=key, api_url=api_url, disabled=disabled, assume_https=assume_https, on_error=on_error, transport=transport
+            key=key,
+            api_url=api_url,
+            domain=domain,
+            disabled=disabled,
+            assume_https=assume_https,
+            on_error=on_error,
+            transport=transport,
         )
         self.gate = AsyncGate(options, adapter="asgi")
 
