@@ -19,6 +19,17 @@ from http import HTTPStatus
 from typing import Any, TypeGuard
 
 from .._version import PACKAGE, VERSION
+from ._install import (
+    EnrollAnswer,
+    Primary,
+    bare_domain,
+    failed_retry_seconds,
+    new_nonce,
+    normalize_host,
+    parse_install_key,
+    proof_answer,
+    read_enroll_answer,
+)
 from ._request import JS_WHITESPACE, GateRequest, normalize_ip
 from ._signing import parse_site_key, signed_headers
 
@@ -31,6 +42,10 @@ MAX_HEADERS = 100
 UNKNOWN_RETRY = 5
 CAPTURE_QUEUE = 20
 CAPTURE_TIMEOUT = 10.0
+# Install keys (SPEC.md, section 11)
+ENROLL_EVERY = 10.0  # at most one enroll call this often
+MAX_HOSTS = 8  # hosts kept while the key has no primary, least recently seen out
+REFUSED_EVERY = 30.0  # a refused site key enrolls again at most this often
 
 logger = logging.getLogger("stilebase_sdk.gate")
 
@@ -39,7 +54,8 @@ logger = logging.getLogger("stilebase_sdk.gate")
 class GateOptions:
     """How the gate runs. Everything has a default; most sites set nothing (the key comes from STILEBASE_KEY)."""
 
-    key: str | None = field(default=None, repr=False)  # the site key from your gateway page; default: STILEBASE_KEY
+    key: str | None = field(default=None, repr=False)  # the site key (sbk_…) or install key (sbi_…); default: STILEBASE_KEY
+    domain: str | None = None  # with an install key: the site's domain, reported instead of each request's host
     api_url: str | None = None  # Stilebase's API; default: STILEBASE_API_URL, else https://stilebase.com
     disabled: bool | None = None  # every request passes, nothing is asked; default: STILEBASE_DISABLED
     assume_https: bool = True  # send scheme https whatever the app sees (behind a TLS-terminating proxy)
@@ -162,6 +178,7 @@ class Hold:
 
     body: dict[str, Any]  # the decide body, sent again with the delivery
     max_bytes: int
+    site: tuple[str, str] | None = field(default=None, repr=False)  # the site it was decided for (install keys)
 
 
 @dataclass(frozen=True)
@@ -282,6 +299,13 @@ def remember_key(request: GateRequest, settings: Settings) -> str:
     values = {"client_ip": normalize_ip(request.ip) or "", "path": path}
     joined = "\n".join(values[name] if name in values else request.header(name) for name in settings.remember_by)
     return hashlib.sha256(joined.encode("utf-8", "replace")).hexdigest()
+
+
+def with_host(body: dict[str, Any], host: str | None) -> dict[str, Any]:
+    """The decide body with the reported host (install keys only, SPEC.md section 11)."""
+    if host:
+        body["request"] = {**body["request"], "host": host}
+    return body
 
 
 def decide_body(request: GateRequest, settings: Settings, assume_https: bool) -> dict[str, Any]:
@@ -564,36 +588,148 @@ class Engine:
         self.client = f"{PACKAGE}/{VERSION} gate/{adapter}"  # e.g. "stilebase-sdk/0.2.1 gate/asgi"
         self.api = (options.api_url or os.environ.get("STILEBASE_API_URL") or DEFAULT_API_URL).rstrip("/")
         key = options.key if options.key is not None else os.environ.get("STILEBASE_KEY", "")
-        self.site = parse_site_key(key)
+        self.site = parse_site_key(key)  # a site key's, or an install key's primary's once Stilebase names it
+        self.install = None if self.site else parse_install_key(key)
+        domain = options.domain if options.domain is not None else os.environ.get("STILEBASE_DOMAIN", "")
+        self.domain = bare_domain(domain) if self.install and domain.strip() else None
+        self.primary_host: str | None = None
+        self.primary_ask_at = 0.0  # when to enroll the primary's host again, on `clock`
+        self.refused_at: float | None = None
+        self.hosts: OrderedDict[str, float] = OrderedDict()  # reported host -> when to ask again, least recent first
+        self.enroll_at: float | None = None  # the last enroll call started
+        self.enrolling = False
+        self.first_enroll_at: float | None = None
+        self.generation = 0  # the site's: a load for another gateway never applies
+        self._enroll_lock = threading.Lock()
         self.disabled = options.disabled if options.disabled is not None else _disabled_by_env()
         self.settings: Settings | None = None
         self.settings_at: float | None = None  # when the settings were last loaded (or tried), on `clock`
         self.remembered = RememberCache()
         self.breaker = Breaker()
         self._warned: dict[str, float] = {}
-        if self.site is None and not self.disabled:
-            self.report(GateError(f"STILEBASE_KEY {'is not a site key (sbk_…)' if key else 'is not set'}: every request passes"))
+        if self.site is None and self.install is None and not self.disabled:
+            what = "is not a site key (sbk_…) or an install key (sbi_…)" if key else "is not set"
+            self.report(GateError(f"STILEBASE_KEY {what}: every request passes"))
+        if self.install and domain.strip() and self.domain is None and not self.disabled:
+            self.report(
+                GateError("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead")
+            )
 
     @property
     def active(self) -> bool:
-        return self.site is not None and not self.disabled
+        return (self.site is not None or self.install is not None) and not self.disabled
 
-    def path(self, name: str) -> str:
-        assert self.site is not None
-        return f"/v1/gate/sites/{self.site[0]}/{name}"
+    def path(self, name: str, site: tuple[str, str] | None = None) -> str:
+        site = site or self.site
+        assert site is not None
+        return f"/v1/gate/sites/{site[0]}/{name}"
 
-    def settings_headers(self) -> dict[str, str]:
-        assert self.site is not None
-        signed = signed_headers(self.site[1], "GET", self.path("settings"), b"", self.options.now())
+    def settings_headers(self, site: tuple[str, str]) -> dict[str, str]:
+        signed = signed_headers(site[1], "GET", self.path("settings", site), b"", self.options.now())
         return {**signed, "Stilebase-Client": self.client}
+
+    # Install keys (SPEC.md, section 11)
+
+    def reported_host(self, request: GateRequest) -> str:
+        """STILEBASE_DOMAIN, else the request's host, normalized."""
+        if self.domain:
+            return self.domain
+        return normalize_host(request.host if request.host is not None else request.header("host"))
+
+    def proof(self, request: GateRequest, host: str) -> Respond | None:
+        """Stilebase's proof answered by the gate itself, or None: the request goes on."""
+        assert self.install is not None
+        body = proof_answer(self.install[1], host, request.method, request.path)
+        return None if body is None else respond(200, {"content-type": "text/plain; charset=utf-8"}, body)
+
+    def enroll_target(self, host: str) -> str | None:
+        """Notes the host seen; the host to report now, if one is due (one call at a time, at most every ENROLL_EVERY):
+        the caller makes the call and hands its outcome to `take_enroll`."""
+        now = self.options.clock()
+        with self._enroll_lock:
+            if host and self.site is None:
+                self.hosts[host] = self.hosts.pop(host, 0.0)
+                while len(self.hosts) > MAX_HOSTS:
+                    self.hosts.popitem(last=False)
+            if self.enrolling and self.enroll_at is not None and now - self.enroll_at < SETTINGS_TIMEOUT + 0.5:
+                return None
+            if self.enroll_at is not None and now - self.enroll_at < ENROLL_EVERY:
+                return None
+            target = None
+            if self.site is not None:
+                if self.primary_host and now >= self.primary_ask_at:
+                    target = self.primary_host
+            else:
+                target = next((known for known, due in reversed(self.hosts.items()) if due <= now), None)
+            if target is not None:
+                self.enroll_at = now
+                self.enrolling = True
+                if self.first_enroll_at is None:
+                    self.first_enroll_at = now
+            return target
+
+    def enroll_post(self, host: str) -> tuple[str, bytes, dict[str, str]]:
+        assert self.install is not None
+        return self.signed(self.install[1], f"/v1/gate/keys/{self.install[0]}/enroll", {"host": host, "nonce": new_nonce()})
+
+    def take_enroll(self, host: str, status: int | None, retry_after: str | None, body: Any) -> None:
+        """An enroll call's outcome (status None: it failed). Never raises."""
+        try:
+            answer = EnrollAnswer(None, failed_retry_seconds(status or 0, retry_after))
+            if status == 200:
+                answer = read_enroll_answer(body)
+            elif status is not None:
+                self.report(GateError(f"Stilebase answered the install key's enroll call {status}"))
+            now = self.options.clock()
+            with self._enroll_lock:
+                if answer.primary is not None:
+                    self.adopt(answer.primary)
+                at = now + answer.ask_again_seconds
+                if host in self.hosts:
+                    self.hosts[host] = at
+                if self.site is not None and (host == self.primary_host or self.primary_ask_at <= now):
+                    self.primary_ask_at = at
+        finally:
+            self.enrolling = False
+
+    def adopt(self, primary: Primary) -> None:
+        """Decides with the primary Stilebase named; another gateway starts afresh (settings, remembered, breaker)."""
+        if self.site is None or self.site[0] != primary.gateway_id:
+            self.generation += 1
+            self.settings = None
+            self.settings_at = None
+            self.remembered = RememberCache()
+            self.breaker = Breaker()
+        self.site = (primary.gateway_id, primary.secret)
+        self.primary_host = primary.host
+
+    def refused(self, site: tuple[str, str] | None) -> None:
+        """A call with the install key's site key was refused (401, rotated): enroll again soon, at most every 30 s."""
+        now = self.options.clock()
+        if self.install is None or site is None or self.site != site:
+            return
+        if self.refused_at is not None and now - self.refused_at < REFUSED_EVERY:
+            return
+        self.refused_at = now
+        self.primary_ask_at = 0.0
+
+    def cold_wait(self) -> float:
+        """How long a cold start may still wait for its first enroll call and the settings (0: none left)."""
+        if self.first_enroll_at is None:
+            return 0.0
+        return max(0.0, SETTINGS_TIMEOUT - (self.options.clock() - self.first_enroll_at))
 
     def settings_due(self) -> bool:
         every = max(self.settings.refresh_seconds, MIN_REFRESH) if self.settings else RETRY_WITHOUT_SETTINGS
         return self.settings_at is None or self.options.clock() - self.settings_at >= every
 
-    def take_settings(self, status: int, body: Any) -> None:
+    def take_settings(self, status: int, body: Any, generation: int | None = None, site: tuple[str, str] | None = None) -> None:
         """What the settings call answered. Any failure keeps the last good settings (a 401 after a rotated key), except
-        a 404: the gateway was removed, so everyone passes."""
+        a 404: the gateway was removed, so everyone passes. An answer for a gateway no longer served is dropped."""
+        if generation is not None and generation != self.generation:
+            return
+        if status == 401:
+            self.refused(site)
         try:
             if status == 404:
                 self.settings = None
@@ -610,13 +746,18 @@ class Engine:
         finally:
             self.settings_at = self.options.clock()
 
-    def signed_post(self, name: str, payload: dict[str, Any]) -> tuple[str, bytes, dict[str, str]]:
-        assert self.site is not None
-        path = self.path(name)
+    def signed_post(
+        self, name: str, payload: dict[str, Any], site: tuple[str, str] | None = None
+    ) -> tuple[str, bytes, dict[str, str]]:
+        site = site or self.site
+        assert site is not None
+        return self.signed(site[1], self.path(name, site), payload)
+
+    def signed(self, secret: str, path: str, payload: dict[str, Any]) -> tuple[str, bytes, dict[str, str]]:
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "replace")
         headers = {
             "content-type": "application/json",
-            **signed_headers(self.site[1], "POST", path, body, self.options.now()),
+            **signed_headers(secret, "POST", path, body, self.options.now()),
             "Stilebase-Client": self.client,
         }
         return self.api + path, body, headers
@@ -656,7 +797,8 @@ class Engine:
             capture = decision.capture if asking is not None else None
             hold = None
             if decision.hold is not None:
-                hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes))  # the settings cap any hold
+                # the settings cap any hold; the site it was decided for settles it
+                hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes), self.site)
             decision = Pass(decision.response_headers, hold, capture)
             plain = hold is None and not decision.response_headers and decision.capture is None
             if asking is not None and answer.remember and not payment and plain:

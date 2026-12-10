@@ -22,6 +22,11 @@ VECTORS: dict[str, Any] = json.loads((CONFORMANCE / "vectors.json").read_text(en
 GATEWAY_ID = "8f14e45f-ceea-467a-9575-1e2a5e4c8a01"
 SECRET = "sbsec_" + "ab" * 32
 KEY = f"sbk_{GATEWAY_ID.replace('-', '')}_{'ab' * 32}"
+INSTALL_KEY_ID = "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+INSTALL_SECRET = "sbisec_" + "cd" * 32
+INSTALL_KEY = f"sbi_{INSTALL_KEY_ID.replace('-', '')}_{'cd' * 32}"
+PRIMARY = {"host": "example.com", "gateway_id": GATEWAY_ID, "site_key": KEY}
+READY = {"status": "ready", "retry_seconds": 3600, "gateway_id": GATEWAY_ID, "site_key": KEY, "primary": PRIMARY}
 API = "https://stilebase.test"
 DOMAIN = "shop.example.com"
 NOW = 1_792_756_800.0
@@ -55,10 +60,10 @@ class Call:
     timeout: dict[str, Any] = field(default_factory=dict)
 
 
-def _signed(request: httpx.Request) -> bool:
+def _signed(request: httpx.Request, secret: str) -> bool:
     ts = request.headers.get("stilebase-timestamp", "")
     canonical = "\n".join(["v2", ts, request.method, request.url.path, hashlib.sha256(request.content).hexdigest()])
-    mac = hmac.new(SECRET.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    mac = hmac.new(secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
     return bool(request.headers.get("stilebase-signature") == f"v2={mac}")
 
 
@@ -75,6 +80,10 @@ class FakeStilebase:
     settings_delay: float = 0.0
     raw_decide: bytes | None = None
     raw_settings: bytes | None = None
+    enroll: Answer | Callable[[dict[str, Any]], Answer] = (200, READY)
+    enroll_headers: dict[str, str] = field(default_factory=dict)
+    enroll_delay: float = 0.0
+    site_secret: str = SECRET  # the site key's secret Stilebase accepts (changed: a rotated key)
     calls: list[Call] = field(default_factory=list)
 
     def __post_init__(self) -> None:
@@ -90,9 +99,12 @@ class FakeStilebase:
         body: dict[str, Any] = json.loads(request.content) if request.content else {}
         timeout = dict(request.extensions.get("timeout", {}))
         self.calls.append(Call(request.method, request.url.path, request.headers, body, timeout))
-        if not _signed(request):
-            return httpx.Response(401, json={"error": "Invalid site signature"})
         name = request.url.path.rsplit("/", 1)[-1]
+        if not _signed(request, INSTALL_SECRET if name == "enroll" else self.site_secret):
+            return httpx.Response(401, json={"error": "Invalid site signature"})
+        if name == "enroll":
+            status, answer = self.enroll(body) if callable(self.enroll) else self.enroll
+            return httpx.Response(status, json=answer, headers=self.enroll_headers)
         if name == "settings":
             if self.raw_settings is not None:
                 return httpx.Response(200, content=self.raw_settings)
@@ -116,6 +128,10 @@ class FakeStilebase:
         def handler(request: httpx.Request) -> httpx.Response:
             if fake.delay and request.url.path.endswith("/decide"):
                 time.sleep(fake.delay)
+            if fake.enroll_delay and request.url.path.endswith("/enroll"):
+                time.sleep(fake.enroll_delay)
+            if fake.settings_delay and request.url.path.endswith("/settings"):
+                time.sleep(fake.settings_delay)
             return fake._answer(request)
 
         return httpx.MockTransport(handler)
@@ -131,6 +147,8 @@ class FakeStilebase:
                 await asyncio.sleep(fake.delay)
             if fake.settings_delay and request.url.path.endswith("/settings"):
                 await asyncio.sleep(fake.settings_delay)
+            if fake.enroll_delay and request.url.path.endswith("/enroll"):
+                await asyncio.sleep(fake.enroll_delay)
             return fake._answer(request)
 
         return httpx.MockTransport(handler)

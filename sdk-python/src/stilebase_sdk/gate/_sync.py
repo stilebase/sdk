@@ -37,6 +37,7 @@ from ._core import (
     not_payable,
     read_answer,
     unknown_payment,
+    with_host,
 )
 from ._http import LIMITS, budget
 from ._request import GateRequest
@@ -62,13 +63,28 @@ class SyncGate(Engine):
             return PASS
         asking: Asking | None = None
         answered = False
+        host: str | None = None
         try:
-            settings = self._settings()
+            cold: float | None = None
+            if self.install is not None:
+                host = self.reported_host(request)
+                proof = self.proof(request, host)
+                if proof is not None:
+                    return proof
+                self._enroll(host)
+                # A cold start waits for its first enroll call and then the settings, within SETTINGS_TIMEOUT in all.
+                if self.site is None and self.cold_wait() > 0:
+                    with self._busy:
+                        self._busy.wait_for(lambda: self.site is not None or not self.enrolling, self.cold_wait())
+                    cold = self.cold_wait()
+                if self.site is None:
+                    return PASS
+            settings = self._settings(cold)
             before = self.before_asking(request, settings)
             if not isinstance(before, Asking) or settings is None:
                 return before if not isinstance(before, Asking) else PASS
             asking = before
-            body = decide_body(request, settings, self.options.assume_https)
+            body = with_host(decide_body(request, settings, self.options.assume_https), host)
             budget = settings.settle_timeout if request.payment is not None else settings.timeout
             answer = self._ask("decide", body, budget)
             answered = True
@@ -87,8 +103,10 @@ class SyncGate(Engine):
             return not_payable()
         try:
             settings = self.settings or Settings()
-            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)})
+            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
+            if answer.status_code == 401:
+                self.refused(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
             self.report(error)
@@ -123,8 +141,11 @@ class SyncGate(Engine):
         """One call to Stilebase within `budget` seconds for each step (connect, write, read); anything wrong is
         UNUSABLE."""
         try:
-            url, data, headers = self.signed_post(name, body)
+            site = self.site
+            url, data, headers = self.signed_post(name, body, site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(seconds))
+            if answer.status_code == 401:
+                self.refused(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
             self.report(error)
@@ -133,7 +154,19 @@ class SyncGate(Engine):
             self.report(error)
             return UNUSABLE
 
-    def _settings(self) -> Settings | None:
+    def _settings(self, wait: float | None = None) -> Settings | None:
+        """`wait`: what's left of a cold start's budget (install keys): the settings load in the background and this
+        request waits at most that long; None: the usual load, at most SETTINGS_TIMEOUT."""
+        if self.settings_at is None and wait is not None:
+            with self._state:
+                start = not self._refreshing
+                self._refreshing = True
+            if start:
+                self._background(self._refresh)
+            if wait > 0:
+                with self._busy:
+                    self._busy.wait_for(lambda: self.settings_at is not None, wait)
+            return self.settings
         if self.settings_at is None:
             if self._settings_lock.acquire(timeout=SETTINGS_TIMEOUT):  # one thread loads; the others wait for it
                 try:
@@ -157,15 +190,40 @@ class SyncGate(Engine):
                 self._refreshing = False
 
     def _load_settings(self) -> None:
+        site, generation = self.site, self.generation
+        assert site is not None
         try:
             # httpx's sync client has no overall deadline: its steps share the 3 s, so the whole load stays near it (a
             # read that trickles in byte by byte can still run longer: TODO.md).
             timeout = httpx.Timeout(connect=1.0, write=0.5, read=1.0, pool=0.5)
-            answer = self._http.get(self.api + self.path("settings"), headers=self.settings_headers(), timeout=timeout)
-            self.take_settings(answer.status_code, json_body(answer.content))
+            url = self.api + self.path("settings", site)
+            answer = self._http.get(url, headers=self.settings_headers(site), timeout=timeout)
+            self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            self.settings_at = self.options.clock()
+            if generation == self.generation:
+                self.settings_at = self.options.clock()
             self.report(error)  # keep the last good settings, if any
+
+    def _enroll(self, host: str) -> None:
+        """Reports a host when one is due (SPEC.md, section 11), on a background thread."""
+        target = self.enroll_target(host)
+        if target is not None:
+            self._background(lambda: self._enroll_call(target))
+
+    def _enroll_call(self, host: str) -> None:
+        status: int | None = None
+        retry_after: str | None = None
+        body: Any = None
+        try:
+            url, data, headers = self.enroll_post(host)
+            # Steps sharing the 3 s, as the settings' load.
+            timeout = httpx.Timeout(connect=1.0, write=0.5, read=1.0, pool=0.5)
+            answer = self._http.post(url, content=data, headers=headers, timeout=timeout)
+            status, retry_after, body = answer.status_code, answer.headers.get("retry-after"), json_body(answer.content)
+        except Exception as error:
+            self.report(error)
+        finally:
+            self.take_enroll(host, status, retry_after, body)
 
     def _send_captures(self) -> None:
         while True:
