@@ -64,6 +64,7 @@ class SyncGate(Engine):
         asking: Asking | None = None
         answered = False
         host: str | None = None
+        site: tuple[str, str] | None = None
         try:
             cold: float | None = None
             if self.install is not None:
@@ -79,6 +80,7 @@ class SyncGate(Engine):
                     cold = self.cold_wait()
                 if self.site is None:
                     return PASS
+            site = self.site  # decided, and any hold settled, for this one
             settings = self._settings(cold)
             before = self.before_asking(request, settings)
             if not isinstance(before, Asking) or settings is None:
@@ -86,9 +88,9 @@ class SyncGate(Engine):
             asking = before
             body = with_host(decide_body(request, settings, self.options.assume_https), host)
             budget = settings.settle_timeout if request.payment is not None else settings.timeout
-            answer = self._ask("decide", body, budget)
+            answer = self._ask("decide", body, site, budget)
             answered = True
-            return self.after_asking(request, settings, body, answer, asking)
+            return self.after_asking(request, settings, body, answer, asking, site)
         except Exception as error:
             self.report(error)
             return unknown_payment() if request.payment is not None else PASS
@@ -137,11 +139,11 @@ class SyncGate(Engine):
         self.wait()
         self._http.close()
 
-    def _ask(self, name: str, body: dict[str, Any], seconds: float) -> Answer:
+    def _ask(self, name: str, body: dict[str, Any], site: tuple[str, str] | None, seconds: float) -> Answer:
         """One call to Stilebase within `budget` seconds for each step (connect, write, read); anything wrong is
         UNUSABLE."""
         try:
-            site = self.site
+            site = site or self.site
             url, data, headers = self.signed_post(name, body, site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(seconds))
             if answer.status_code == 401:

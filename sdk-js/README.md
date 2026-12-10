@@ -20,8 +20,10 @@ STILEBASE_KEY=sbk_…
 
 **One key for every site (0.3):** instead of a site key, an **install key** (`sbi_…`, Settings → Install in
 Stilebase) finds its site by itself: the gate reports the host it serves, answers Stilebase's check of it, and then
-decides with that site, exactly as with its site key. Until then everyone gets the site. Behind a proxy that doesn't
-pass the `Host` header, set the site's domain: `STILEBASE_DOMAIN=example.com` (or the option `domain`).
+decides with that site, exactly as with its site key. Until then everyone gets the site. Set the site's domain,
+`STILEBASE_DOMAIN=example.com` (or the option `domain`), on a public server, behind a proxy that doesn't pass the
+`Host` header, or when one key serves sites on several servers: the gate then serves that domain's own site. A gate
+serves one site in 0.3.
 
 Node 20 or later, or any runtime with the Fetch API. The package has no dependencies.
 

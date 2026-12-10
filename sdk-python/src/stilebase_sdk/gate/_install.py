@@ -95,6 +95,7 @@ class Primary:
 class EnrollAnswer:
     primary: Primary | None
     ask_again_seconds: int
+    own: Primary | None = None  # the reported host's own site when it's `ready` (host empty)
 
 
 def read_enroll_answer(document: Any) -> EnrollAnswer:
@@ -105,7 +106,8 @@ def read_enroll_answer(document: Any) -> EnrollAnswer:
     ask_again = UNREADABLE_RETRY_SECONDS
     if isinstance(retry, (int, float)) and not isinstance(retry, bool) and math.isfinite(retry):
         ask_again = max(MIN_RETRY_SECONDS, math.ceil(retry))
-    return EnrollAnswer(_primary(document.get("primary")), ask_again)
+    own = _primary({**document, "host": ""}) if document.get("status") == "ready" else None
+    return EnrollAnswer(_primary(document.get("primary")), ask_again, own)
 
 
 def _primary(value: Any) -> Primary | None:

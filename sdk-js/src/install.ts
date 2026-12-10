@@ -65,19 +65,28 @@ export async function proofAnswer(secret: string, host: string, method: string, 
   return `stilebase-verify=${await hmacHex(secret, `verify:${host}:${n}`)}`;
 }
 
-/** The primary site an enroll answer names, and when to ask again about the host reported (SPEC.md section 11). */
+/** The primary site an enroll answer names, the reported host's own site when it's `ready`, and when to ask again
+ * about the host reported (SPEC.md section 11). */
 export interface EnrollAnswer {
   primary: { host: string; gatewayId: string; secret: string; siteKey: string } | null;
+  own: { gatewayId: string; secret: string; siteKey: string } | null;
   askAgainSeconds: number;
 }
 
 export function readEnrollAnswer(document: unknown): EnrollAnswer {
   if (!isRecord(document) || typeof document.status !== "string" || !STATUSES.has(document.status)) {
-    return { primary: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS };
+    return { primary: null, own: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS };
   }
   const retry = document.retry_seconds;
   const askAgainSeconds = typeof retry === "number" && Number.isFinite(retry) ? Math.max(MIN_RETRY_SECONDS, Math.ceil(retry)) : UNREADABLE_RETRY_SECONDS;
-  return { primary: primaryOf(document.primary), askAgainSeconds };
+  return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, askAgainSeconds };
+}
+
+function siteOf(value: Record<string, unknown>): EnrollAnswer["own"] {
+  if (typeof value.site_key !== "string" || typeof value.gateway_id !== "string") return null;
+  const site = parseSiteKey(value.site_key);
+  if (!site || site.gatewayId !== value.gateway_id.toLowerCase()) return null;
+  return { gatewayId: site.gatewayId, secret: site.secret, siteKey: value.site_key.trim() };
 }
 
 function primaryOf(value: unknown): EnrollAnswer["primary"] {

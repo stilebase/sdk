@@ -309,10 +309,18 @@ The answer (`200`, conformance `enroll_answers`):
 request can't pick another of the account's sites by sending another `Host`. The host still goes to Stilebase with
 each call (`request.host`, below), which records it.
 
+**With `STILEBASE_DOMAIN`, the gate serves that domain's own site instead:** it ignores `primary` and decides with
+`gateway_id`/`site_key` once an answer for its domain is `ready`; until then every request passes. So two servers
+sharing one install key, each with its own domain, each decide with their own site. Several sites behind one gate
+come later (0.3.x).
+
 - **No primary yet:** every request passes. The gate reports the hosts it sees: one enroll call at a time, at most one
-  every 10 seconds, each host asked again no sooner than its `retry_seconds`; at most 8 hosts kept, the least recently
-  seen dropped first.
-- **A primary:** the gate stops reporting other hosts and decides with the primary's key. It enrolls again (for the
+  every 10 seconds, each host asked again no sooner than its `retry_seconds`. It counts how often it sees each host and
+  keeps at most 8: a ninth drops the one seen least often (the least recently seen of those). Each call reports the
+  host due that was seen most often (the most recently seen of those), so made-up `Host` values, each seen once, never
+  crowd out the site's own. On a public server, `STILEBASE_DOMAIN` avoids the question.
+- **A primary** (or, with `STILEBASE_DOMAIN`, its own site): the gate stops reporting other hosts and decides with
+  that site's key. It enrolls again (for the
   primary's host) after `retry_seconds`, and at once (at most every 30 seconds) when a call with the site key is
   refused with `401` (the site's key was rotated): the new answer carries the new key. Until then it keeps the key it
   has.

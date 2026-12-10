@@ -13,6 +13,7 @@ import pytest
 
 from stilebase_sdk.gate import AsyncGate, GateOptions, GateRequest, Hold, Pass, Respond, SyncGate
 from stilebase_sdk.gate._install import (
+    Primary,
     bare_domain,
     failed_retry_seconds,
     normalize_host,
@@ -194,18 +195,56 @@ async def test_lets_everyone_through_while_the_key_has_no_primary(kind: str) -> 
 
 
 @KINDS
-async def test_reports_the_host_seen_last_at_most_every_10_seconds_keeping_8(kind: str) -> None:
+async def test_keeps_8_hosts_and_reports_the_one_seen_most(kind: str) -> None:
     stilebase = FakeStilebase(enroll=(200, {"status": "verifying", "retry_seconds": 3600}))
     h = Harness(kind, stilebase)
-    for i in range(10):
-        await h.check(at(f"h{i}.example.com"))
+    await h.check(at("r0.example.com"))  # reported at once
+    for _ in range(3):
+        await h.check(at("example.com"))
+    for i in range(1, 21):  # made-up hosts, each seen once
+        await h.check(at(f"r{i}.example.com"))
     await h.settled()
-    for _ in range(9):
+    h.clock.at += 10
+    await h.check(at("r21.example.com"))
+    await h.settled()
+    # The real host, seen three times, outlasts twenty made-up ones and is asked about first.
+    assert [e["host"] for e in h.enrolled()] == ["r0.example.com", "example.com"]
+    for _ in range(7):
         h.clock.at += 10
-        await h.check(at("h9.example.com"))
+        await h.check(at("r21.example.com"))
         await h.settled()
-    expected = ["h0", "h9", "h8", "h7", "h6", "h5", "h4", "h3", "h2"]
-    assert [e["host"] for e in h.enrolled()] == [f"{x}.example.com" for x in expected]
+    reported = [e["host"] for e in h.enrolled()]
+    assert len(reported) == 9 and len(set(reported[1:])) == 8
+    assert reported[2:4] == ["r21.example.com", "r20.example.com"]
+    h.clock.at += 10
+    await h.check(at("r21.example.com"))
+    await h.settled()
+    assert len(h.enrolled()) == 9  # all 8 asked: nothing due before the hour
+
+
+@KINDS
+async def test_with_stilebase_domain_decides_only_with_its_own_site(kind: str) -> None:
+    stilebase = FakeStilebase(
+        enroll=(200, {"status": "verifying", "retry_seconds": 30, "primary": PRIMARY}), decide=(200, REQUIRED_402)
+    )
+    h = Harness(kind, stilebase, domain="shop.example.com")
+    assert isinstance(await h.check(at("shop.example.com", "/", GPTBOT)), Pass)
+    assert stilebase.to("decide") == []  # another site's primary isn't this one's
+    stilebase.enroll = (200, {**READY, "primary": {**PRIMARY, "host": "other.example.com"}})
+    h.clock.at += 30
+    await h.check(at("shop.example.com", "/", GPTBOT))
+    await h.settled()
+    decision = await h.check(at("shop.example.com", "/", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402
+    h.clock.at += 3600
+    await h.check(at("shop.example.com", "/", GPTBOT))
+    await h.settled()
+    assert h.enrolled()[-1]["host"] == "shop.example.com"  # asked again about its own domain
+
+
+def test_gate_options_keep_0_2s_positional_order() -> None:
+    options = GateOptions(KEY, "https://stilebase.example")
+    assert (options.api_url, options.domain) == ("https://stilebase.example", None)
 
 
 @KINDS
@@ -271,6 +310,36 @@ async def test_settles_with_the_site_it_was_decided_for(kind: str) -> None:
     assert isinstance(decision, Pass) and decision.hold is not None
     await h.settle(decision.hold)
     assert stilebase.to("settle")[0].body["request"]["host"] == "example.com"
+
+
+@KINDS
+async def test_a_hold_keeps_the_site_that_decided_it_when_the_primary_changes_meanwhile(kind: str) -> None:
+    stilebase = FakeStilebase(decide=(200, SETTLE_AFTER))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    decided_for = h.gate.site
+    other = Primary("example.com", "11111111-2222-4333-8444-555555555555", "sbsec_" + "12" * 32, "")
+    if isinstance(h.gate, SyncGate):
+        asked = h.gate._ask
+
+        def ask_then_switch(*args: Any) -> Any:
+            answer = asked(*args)
+            h.gate.adopt(other)  # an enroll answer named another primary while decide was out
+            return answer
+
+        h.gate._ask = ask_then_switch  # type: ignore[method-assign,assignment]
+    else:
+        asked_async = h.gate._ask
+
+        async def ask_then_switch_async(*args: Any) -> Any:
+            answer = await asked_async(*args)
+            h.gate.adopt(other)
+            return answer
+
+        h.gate._ask = ask_then_switch_async  # type: ignore[method-assign,assignment]
+    decision = await h.check(at("example.com", "/paid", GPTBOT, ("PAYMENT-SIGNATURE", PAYMENT)))
+    assert isinstance(decision, Pass) and decision.hold is not None
+    assert decision.hold.site == decided_for != h.gate.site
 
 
 @KINDS

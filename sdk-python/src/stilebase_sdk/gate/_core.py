@@ -44,7 +44,7 @@ CAPTURE_QUEUE = 20
 CAPTURE_TIMEOUT = 10.0
 # Install keys (SPEC.md, section 11)
 ENROLL_EVERY = 10.0  # at most one enroll call this often
-MAX_HOSTS = 8  # hosts kept while the key has no primary, least recently seen out
+MAX_HOSTS = 8  # hosts kept while the key has no primary, the least often seen out
 REFUSED_EVERY = 30.0  # a refused site key enrolls again at most this often
 
 logger = logging.getLogger("stilebase_sdk.gate")
@@ -55,7 +55,6 @@ class GateOptions:
     """How the gate runs. Everything has a default; most sites set nothing (the key comes from STILEBASE_KEY)."""
 
     key: str | None = field(default=None, repr=False)  # the site key (sbk_…) or install key (sbi_…); default: STILEBASE_KEY
-    domain: str | None = None  # with an install key: the site's domain, reported instead of each request's host
     api_url: str | None = None  # Stilebase's API; default: STILEBASE_API_URL, else https://stilebase.com
     disabled: bool | None = None  # every request passes, nothing is asked; default: STILEBASE_DISABLED
     assume_https: bool = True  # send scheme https whatever the app sees (behind a TLS-terminating proxy)
@@ -63,6 +62,7 @@ class GateOptions:
     now: Callable[[], float] = field(default=time.time)  # the time of day, for signing calls only (tests set it)
     clock: Callable[[], float] = field(default=time.monotonic)  # every interval: never goes back (tests set it)
     transport: Any = None  # for tests: an httpx transport
+    domain: str | None = None  # with an install key: the site's domain, reported instead of each request's host
 
 
 @dataclass(frozen=True)
@@ -595,7 +595,8 @@ class Engine:
         self.primary_host: str | None = None
         self.primary_ask_at = 0.0  # when to enroll the primary's host again, on `clock`
         self.refused_at: float | None = None
-        self.hosts: OrderedDict[str, float] = OrderedDict()  # reported host -> when to ask again, least recent first
+        # reported host -> (when to ask again, how often seen), least recently seen first
+        self.hosts: OrderedDict[str, tuple[float, int]] = OrderedDict()
         self.enroll_at: float | None = None  # the last enroll call started
         self.enrolling = False
         self.first_enroll_at: float | None = None
@@ -648,9 +649,11 @@ class Engine:
         now = self.options.clock()
         with self._enroll_lock:
             if host and self.site is None:
-                self.hosts[host] = self.hosts.pop(host, 0.0)
-                while len(self.hosts) > MAX_HOSTS:
-                    self.hosts.popitem(last=False)
+                due, seen = self.hosts.pop(host, (0.0, 0))
+                self.hosts[host] = (due, seen + 1)
+                if len(self.hosts) > MAX_HOSTS:
+                    # the one seen least often, the least recently seen of those (min keeps the first)
+                    del self.hosts[min(self.hosts, key=lambda known: self.hosts[known][1])]
             if self.enrolling and self.enroll_at is not None and now - self.enroll_at < SETTINGS_TIMEOUT + 0.5:
                 return None
             if self.enroll_at is not None and now - self.enroll_at < ENROLL_EVERY:
@@ -660,7 +663,9 @@ class Engine:
                 if self.primary_host and now >= self.primary_ask_at:
                     target = self.primary_host
             else:
-                target = next((known for known, due in reversed(self.hosts.items()) if due <= now), None)
+                # a due one seen most often, the most recently seen of those (made-up hosts are seen once)
+                due_hosts = [(seen, i, known) for i, (known, (due, seen)) in enumerate(self.hosts.items()) if due <= now]
+                target = max(due_hosts)[2] if due_hosts else None
             if target is not None:
                 self.enroll_at = now
                 self.enrolling = True
@@ -682,11 +687,14 @@ class Engine:
                 self.report(GateError(f"Stilebase answered the install key's enroll call {status}"))
             now = self.options.clock()
             with self._enroll_lock:
-                if answer.primary is not None:
+                if self.domain:  # STILEBASE_DOMAIN: that domain's own site, never another of the account
+                    if answer.own is not None:
+                        self.adopt(Primary(self.domain, answer.own.gateway_id, answer.own.secret, answer.own.site_key))
+                elif answer.primary is not None:
                     self.adopt(answer.primary)
                 at = now + answer.ask_again_seconds
                 if host in self.hosts:
-                    self.hosts[host] = at
+                    self.hosts[host] = (at, self.hosts[host][1])
                 if self.site is not None and (host == self.primary_host or self.primary_ask_at <= now):
                     self.primary_ask_at = at
         finally:
@@ -781,10 +789,17 @@ class Engine:
         return asking
 
     def after_asking(
-        self, request: GateRequest, settings: Settings, body: dict[str, Any], answer: Answer, asking: Asking | None
+        self,
+        request: GateRequest,
+        settings: Settings,
+        body: dict[str, Any],
+        answer: Answer,
+        asking: Asking | None,
+        site: tuple[str, str] | None = None,
     ) -> Decision:
         """What the gate does with `decide`'s answer (SPEC.md, section 6, steps 5-6). `asking` None: a request that
-        waited on another's decision: it does what it says, but never counts for the breaker, remembers or captures."""
+        waited on another's decision: it does what it says, but never counts for the breaker, remembers or captures.
+        `site`: the one `decide` was signed for (an install key's primary may change while it's asked)."""
         payment = request.payment is not None
         if asking is not None and answer.counted:
             self.breaker.record(answer.usable, self.options.clock(), settings, asking)
@@ -798,7 +813,7 @@ class Engine:
             hold = None
             if decision.hold is not None:
                 # the settings cap any hold; the site it was decided for settles it
-                hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes), self.site)
+                hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes), site or self.site)
             decision = Pass(decision.response_headers, hold, capture)
             plain = hold is None and not decision.response_headers and decision.capture is None
             if asking is not None and answer.remember and not payment and plain:

@@ -164,18 +164,71 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL).map((c) => c.body!.host)).toEqual(["a.example.com", "d.example.com", "e.example.com"]);
   });
 
-  it("keeps at most 8 hosts, the least recently seen dropped", async () => {
+  it("keeps at most 8 hosts, the least often seen dropped, and reports the one seen most", async () => {
     stilebase.enroll = () => ({ status: 200, body: { status: "verifying", retry_seconds: 3600 } });
     const g = gate();
-    for (let i = 0; i <= 9; i++) await g.check(at(`h${i}.example.com`)); // within 10 s: only h0 reported
-    for (let i = 0; i < 9; i++) {
+    await g.check(at("r0.example.com")); // reported at once
+    for (let i = 0; i < 3; i++) await g.check(at("example.com"));
+    for (let i = 1; i <= 20; i++) await g.check(at(`r${i}.example.com`)); // made-up hosts, each seen once
+    now += 10_000;
+    await g.check(at("r21.example.com"));
+    await tick();
+    // The real host, seen three times, outlasts twenty made-up ones and is asked about first.
+    expect(stilebase.to(ENROLL).map((c) => c.body!.host)).toEqual(["r0.example.com", "example.com"]);
+    for (let i = 0; i < 7; i++) {
       now += 10_000;
-      await g.check(at("h9.example.com"));
+      await g.check(at("r21.example.com"));
       await tick();
     }
-    // h8 and h9 pushed out h0 (asked already) and h1; the rest are asked, the most recently seen first.
+    // Then the rest of the 8 kept, the most recently seen first among hosts seen as often; never more than 8.
     const reported = stilebase.to(ENROLL).map((c) => c.body!.host);
-    expect(reported).toEqual(["h0", "h9", "h8", "h7", "h6", "h5", "h4", "h3", "h2"].map((h) => `${h}.example.com`));
+    expect(new Set(reported.slice(1)).size).toBe(reported.length - 1);
+    expect(reported.slice(2, 4)).toEqual(["r21.example.com", "r20.example.com"]);
+    expect(reported).toHaveLength(9);
+    now += 10_000;
+    await g.check(at("r21.example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(9); // all 8 asked: nothing due before the hour
+  });
+
+  it("with STILEBASE_DOMAIN, decides only with that domain's own site, never the key's primary", async () => {
+    stilebase.enroll = () => ({ status: 200, body: { status: "verifying", retry_seconds: 30, primary: PRIMARY } });
+    const g = gate({ domain: "shop.example.com" });
+    expect(await g.check(at("shop.example.com", "/", GPTBOT))).toMatchObject({ action: "pass" });
+    expect(stilebase.to(DECIDE)).toHaveLength(0); // another site's primary isn't this one's
+    stilebase.enroll = () => ({ status: 200, body: { status: "ready", retry_seconds: 3600, gateway_id: GATEWAY_ID, site_key: KEY, primary: { ...PRIMARY, host: "other.example.com" } } });
+    now += 30_000;
+    await g.check(at("shop.example.com", "/", GPTBOT));
+    await tick();
+    expect(await g.check(at("shop.example.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 });
+    now += 3_600_000;
+    await g.check(at("shop.example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL).at(-1)!.body!.host).toBe("shop.example.com"); // asked again about its own domain
+  });
+
+  it("after a switch to another site, a failed load of the old site's settings doesn't hold off the new one's", async () => {
+    const other = "11111111-2222-4333-8444-555555555555";
+    const otherKey = `sbk_${other.replaceAll("-", "")}_${"12".repeat(32)}`;
+    const toOther: string[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (!path.startsWith(`/v1/gate/sites/${other}/`)) return stilebase.fetch(input, init);
+      toOther.push(path);
+      const body = path.endsWith("/settings") ? settingsDocument : PAYMENT_REQUIRED;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const settingsDocument = (stilebase.settings as { body: unknown }).body;
+    const g = gate({ fetch });
+    await g.check(at("example.com", "/", GPTBOT)); // gateway A, its settings loaded
+    stilebase.settings = { status: 500, delayMs: 50 }; // A's next load fails, after the switch
+    stilebase.enroll = () => ({ status: 200, body: { status: "ready", retry_seconds: 3600, primary: { host: "example.com", gateway_id: other, site_key: otherKey } } });
+    now += 3_600_000; // the settings and the primary both due again
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    now += 1_000;
+    expect(await g.check(at("example.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 });
+    expect(toOther).toContain(`/v1/gate/sites/${other}/decide`);
   });
 
   it("answers Stilebase's proof itself, for the host reported, without calling Stilebase", async () => {
@@ -227,6 +280,7 @@ describe("a gate with an install key", () => {
     const decision = await g.check(at("example.com", "/paid", PAID));
     expect(decision.action).toBe("hold");
     if (decision.action !== "hold") return;
+    expect(JSON.stringify(decision)).not.toContain("sbsec_"); // a logged decision never shows the site's secret
     await g.settle(decision.ticket, { status: 200, body: new Uint8Array() });
     expect((stilebase.to(SETTLE)[0]!.body!.request as Record<string, unknown>).host).toBe("example.com");
   });

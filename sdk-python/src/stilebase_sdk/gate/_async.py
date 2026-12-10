@@ -62,6 +62,7 @@ class AsyncGate(Engine):
         asking: Asking | None = None
         answered = False
         host: str | None = None
+        site: tuple[str, str] | None = None
         try:
             cold: float | None = None
             if self.install is not None:
@@ -76,6 +77,7 @@ class AsyncGate(Engine):
                     cold = self.cold_wait()
                 if self.site is None:
                     return PASS
+            site = self.site  # decided, and any hold settled, for this one
             settings = await self._settings(cold)
             before = self.before_asking(request, settings)
             if not isinstance(before, Asking) or settings is None:
@@ -87,9 +89,9 @@ class AsyncGate(Engine):
             if payment or collector or request.method.upper() not in ("GET", "HEAD") or asking.probe:
                 # Only reads without a payment share an answer; a probe asks alone; Stilebase's AgentView collector
                 # never shares one (its pass is its own, and a visitor's 402 isn't its answer).
-                answer = await self._ask("decide", body, settings.settle_timeout if payment else settings.timeout)
+                answer = await self._ask("decide", body, site, settings.settle_timeout if payment else settings.timeout)
                 answered = True
-                return self.after_asking(request, settings, body, answer, asking)
+                return self.after_asking(request, settings, body, answer, asking, site)
             key = f"{request.method.upper()} {asking.key}"
             loop = asyncio.get_running_loop()
             shared = self._asking.get(key)
@@ -104,19 +106,19 @@ class AsyncGate(Engine):
                     answer = await asyncio.wait_for(asyncio.shield(shared[0]), settings.timeout)
                 except asyncio.TimeoutError:
                     answer = UNUSABLE
-                return self.after_asking(request, settings, body, answer, None) if answer.usable else PASS
+                return self.after_asking(request, settings, body, answer, None, site) if answer.usable else PASS
             future: asyncio.Future[Answer] = loop.create_future()
             self._asking[key] = (future, loop.time())
             answer = UNUSABLE  # what waiters get if this request is cancelled: they pass, and nothing is counted
             try:
-                answer = await self._ask("decide", body, settings.timeout)
+                answer = await self._ask("decide", body, site, settings.timeout)
                 answered = True
             finally:
                 if self._asking.get(key, (None, 0.0))[0] is future:
                     self._asking.pop(key, None)
                 if not future.done():
                     future.set_result(answer)
-            return self.after_asking(request, settings, body, answer, asking)
+            return self.after_asking(request, settings, body, answer, asking, site)
         except Exception as error:
             self.report(error)
             return unknown_payment() if request.payment is not None else PASS
@@ -170,11 +172,11 @@ class AsyncGate(Engine):
             self._http = httpx.AsyncClient(transport=self.options.transport, follow_redirects=False, limits=LIMITS)
         return self._http
 
-    async def _ask(self, name: str, body: dict[str, Any], seconds: float) -> Answer:
+    async def _ask(self, name: str, body: dict[str, Any], site: tuple[str, str] | None, seconds: float) -> Answer:
         """One call to Stilebase within `seconds`, connecting included; anything wrong is UNUSABLE. Past its budget the
         call isn't cancelled: it runs on in the background (at most KEEP_CONNECTING), keeping its connection."""
         try:
-            site = self.site
+            site = site or self.site
             url, data, headers = self.signed_post(name, body, site)
             post = self.http.post(url, content=data, headers=headers, timeout=kept(seconds))  # httpx's: per step
             call = asyncio.get_running_loop().create_task(asyncio.wait_for(post, max(seconds, KEEP_CONNECTING)))

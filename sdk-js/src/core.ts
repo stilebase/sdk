@@ -35,7 +35,7 @@ const EMPTY = new Uint8Array();
 const MAX_ASKING = 1000;
 // Install keys (SPEC.md section 11).
 const ENROLL_EVERY_MS = 10_000; // at most one enroll call this often
-const MAX_HOSTS = 8; // hosts kept while the key has no primary, least recently seen out
+const MAX_HOSTS = 8; // hosts kept while the key has no primary, the least often seen out
 const REFUSED_EVERY_MS = 30_000; // a refused site key enrolls again at most this often
 const COLLECT_HEADER = "stilebase-collect"; // AgentView's signed collector (SPEC.md section 4)
 // A decision cut off by its budget isn't aborted: it runs on, at most this long, so the connection it was opening is
@@ -85,8 +85,6 @@ export type SettleDecision = { action: "send"; responseHeaders: Record<string, s
 /** A held decision's request, as `settle` needs it again. */
 export interface Ticket {
   readonly body: Record<string, unknown>;
-  /** The site it was decided for (an install key's primary may change before it settles). */
-  readonly site?: { gatewayId: string; secret: string };
 }
 
 /** The copy `capture` sends: what the site answered, as it went out. */
@@ -120,6 +118,28 @@ export function createGate(options: GateOptions = {}, adapter = "core"): Gate {
 
 const PASS: GateDecision = { action: "pass", responseHeaders: {}, capture: null };
 
+type Seen = Map<string, { due: number; seen: number }>;
+
+/** The host to drop when there are too many: the one seen least often, the least recently seen of those. */
+function leastSeen(hosts: Seen): string {
+  let out: string | null = null;
+  let fewest = Infinity;
+  for (const [host, { seen }] of hosts) {
+    if (seen < fewest) [out, fewest] = [host, seen];
+  }
+  return out!;
+}
+
+/** The host to report: a due one seen most often, the most recently seen of those (made-up hosts are seen once). */
+function mostSeen(hosts: Seen, now: number): string | null {
+  let out: string | null = null;
+  let most = 0;
+  for (const [host, { due, seen }] of hosts) {
+    if (due <= now && seen >= most) [out, most] = [host, seen];
+  }
+  return out;
+}
+
 type Site = { gatewayId: string; secret: string };
 
 class SiteGate implements Gate {
@@ -129,7 +149,11 @@ class SiteGate implements Gate {
   private primaryHost: string | null = null;
   private primaryAskAt = 0; // when to enroll the primary's host again
   private refusedAt = 0; // the last time a call with the site key was refused (401)
-  private readonly hosts = new Map<string, number>(); // reported host -> when to ask about it again, least recent first
+  // reported host -> when to ask about it again and how often it was seen, least recently seen first
+  private readonly hosts = new Map<string, { due: number; seen: number }>();
+  // the site each hold was decided for (an install key's primary may change before it settles); never on the ticket,
+  // which a site may log
+  private readonly ticketSites = new WeakMap<Ticket, Site>();
   private enrollAt = 0; // the last enroll call started
   private enrolling: Promise<void> | null = null;
   private firstEnroll: { done: Promise<void>; at: number } | null = null;
@@ -294,7 +318,9 @@ class SiteGate implements Gate {
         return respond(answer.status, answer.headers, answer.body);
       case "settle_after": {
         const maxBytes = Math.min(answer.maxBytes, settings.settle_after.max_bytes);
-        return { action: "hold", maxBytes, responseHeaders: answer.responseHeaders, capture: answer.capture, ticket: { body: body ?? bodyOf(), site } };
+        const ticket: Ticket = { body: body ?? bodyOf() };
+        this.ticketSites.set(ticket, site);
+        return { action: "hold", maxBytes, responseHeaders: answer.responseHeaders, capture: answer.capture, ticket };
       }
       case "unknown_payment":
         return unknownPayment(answer.retryAfter);
@@ -305,7 +331,7 @@ class SiteGate implements Gate {
 
   async settle(ticket: Ticket, delivery: { status: number; body: Uint8Array }): Promise<SettleDecision> {
     try {
-      const site = ticket.site ?? this.site;
+      const site = this.ticketSites.get(ticket) ?? this.site;
       if (!site) return unknownPayment(UNKNOWN_RETRY_SECONDS);
       const settings = this.settings ?? defaultSettings(); // dropped meanwhile: the payment is still settled
       const payload = { ...ticket.body, delivery: { status: delivery.status, size: delivery.body.byteLength, sha256: await sha256Hex(delivery.body) } };
@@ -463,10 +489,10 @@ class SiteGate implements Gate {
   private enroll(host: string, waitUntil?: WaitUntil): void {
     const now = this.now();
     if (host && !this.site) {
-      const next = this.hosts.get(host) ?? 0;
+      const known = this.hosts.get(host) ?? { due: 0, seen: 0 };
       this.hosts.delete(host);
-      this.hosts.set(host, next);
-      while (this.hosts.size > MAX_HOSTS) this.hosts.delete(this.hosts.keys().next().value!);
+      this.hosts.set(host, { due: known.due, seen: known.seen + 1 });
+      if (this.hosts.size > MAX_HOSTS) this.hosts.delete(leastSeen(this.hosts));
     }
     if (this.enrolling && now - this.enrollAt < SETTINGS_TIMEOUT_MS + 500) return;
     if (this.enrollAt && now - this.enrollAt < ENROLL_EVERY_MS) return;
@@ -474,12 +500,7 @@ class SiteGate implements Gate {
     if (this.site) {
       if (this.primaryHost && now >= this.primaryAskAt) target = this.primaryHost;
     } else {
-      for (const [known, next] of [...this.hosts].reverse()) {
-        if (next <= now) {
-          target = known;
-          break;
-        }
-      }
+      target = mostSeen(this.hosts, now);
     }
     if (target === null) return;
     this.enrollAt = now;
@@ -504,14 +525,18 @@ class SiteGate implements Gate {
       } else {
         const answer = readEnrollAnswer(await response.json());
         askAgain = answer.askAgainSeconds;
-        if (answer.primary) this.adopt(answer.primary);
+        // With STILEBASE_DOMAIN the gate serves that domain's own site, never another site of the account.
+        if (this.domain) {
+          if (answer.own) this.adopt({ host: this.domain, ...answer.own });
+        } else if (answer.primary) this.adopt(answer.primary);
       }
     } catch (error) {
       askAgain = failedRetrySeconds(0, null);
       this.report(error);
     }
     const at = this.now() + askAgain * 1000;
-    if (this.hosts.has(host)) this.hosts.set(host, at);
+    const known = this.hosts.get(host);
+    if (known) known.due = at;
     if (this.site && (host === this.primaryHost || this.primaryAskAt <= this.now())) this.primaryAskAt = at;
   }
 
@@ -521,7 +546,7 @@ class SiteGate implements Gate {
       this.settings = null;
       this.settingsAt = 0;
       this.settingsLoading = null;
-      this.settingsApplied = this.settingsStarted; // a load for the old gateway never applies
+      this.settingsApplied = ++this.settingsStarted; // a load for the old gateway never applies, nor marks a try
       this.remembered.clear();
       this.asking.clear();
       this.failures = 0;
