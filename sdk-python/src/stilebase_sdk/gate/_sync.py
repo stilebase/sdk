@@ -26,6 +26,7 @@ from ._core import (
     Copy,
     Decision,
     Engine,
+    EnrollCall,
     GateOptions,
     Hold,
     Settings,
@@ -109,6 +110,8 @@ class SyncGate(Engine):
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             if answer.status_code in (401, 404):
                 self.refused(hold.site)
+            elif answer.status_code == 200:
+                self.accepted(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
             self.report(error)
@@ -148,6 +151,8 @@ class SyncGate(Engine):
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(seconds))
             if answer.status_code in (401, 404):
                 self.refused(site)
+            elif answer.status_code == 200:
+                self.accepted(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
             self.report(error)
@@ -215,12 +220,12 @@ class SyncGate(Engine):
         if target is not None:
             self._background(lambda: self._enroll_call(target))
 
-    def _enroll_call(self, host: str) -> None:
+    def _enroll_call(self, call: EnrollCall) -> None:
         status: int | None = None
         retry_after: str | None = None
         body: Any = None
         try:
-            url, data, headers = self.enroll_post(host)
+            url, data, headers = self.enroll_post(call.host)
             # Steps sharing the 3 s, as the settings' load.
             timeout = httpx.Timeout(connect=1.0, write=0.5, read=1.0, pool=0.5)
             answer = self._http.post(url, content=data, headers=headers, timeout=timeout)
@@ -228,7 +233,7 @@ class SyncGate(Engine):
         except Exception as error:
             self.report(error)
         finally:
-            self.take_enroll(host, status, retry_after, body)
+            self.take_enroll(call, status, retry_after, body)
 
     def _send_captures(self) -> None:
         while True:

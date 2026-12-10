@@ -376,6 +376,49 @@ async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
 
 
 @KINDS
+async def test_follows_a_later_refusal_of_a_key_it_got_back_and_that_worked(kind: str) -> None:
+    stilebase = FakeStilebase(decide=(200, REQUIRED_402))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.decide = (401, {})  # refused, answered with the same key
+    h.clock.at += 1
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    h.clock.at += 11
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+    stilebase.decide = (200, REQUIRED_402)  # the key works
+    h.clock.at += 11
+    await h.check(at("example.com", "/", GPTBOT))
+    stilebase.decide = (401, {})  # rotated later
+    h.clock.at += 11
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    h.clock.at += 11
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 3  # followed at once, not an hour later
+
+
+def test_judges_each_enroll_answer_by_its_own_call() -> None:
+    """A slow call still out when the next begins: its answer is judged by what held when it began."""
+    clock = Clock()
+    gate = SyncGate(GateOptions(key=INSTALL_KEY, api_url=API, on_error=lambda _: None, clock=clock, now=clock))
+    gate.adopt(Primary("example.com", GATEWAY_ID, SECRET, KEY))
+    first = gate.enroll_target("example.com")
+    assert first is not None and not first.answering
+    gate.refused(gate.site)
+    clock.at += 11
+    second = gate.enroll_target("example.com")
+    assert second is not None and second.answering
+    gate.take_enroll(first, 200, None, {"status": "waiting", "retry_seconds": 600})  # begun before the refusal
+    assert gate.site is not None  # kept: only the answer to the refusal may leave it
+    assert gate.enrolling  # the second call is still out
+    gate.close()
+
+
+@KINDS
 async def test_leaves_its_site_only_on_the_answer_to_a_refusal(kind: str) -> None:
     stilebase = FakeStilebase(decide=(200, REQUIRED_402))
     h = Harness(kind, stilebase)

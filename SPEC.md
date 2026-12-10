@@ -334,7 +334,8 @@ come later (0.3.x).
   never counted by the breaker), and a held payment still settles with the site that decided it. It enrolls again (for the
   primary's host) after `retry_seconds`, and at once when a call with the site key is refused with `401` (the site's
   key was rotated: the new answer carries the new key) or answered `404` (the site was archived or removed: the new
-  answer names the key's primary now, if any), once for each site key it holds. A refusal that comes while an enroll
+  answer names the key's primary now, if any), once for each site key it holds until a call signed with that key is
+  answered again (a later refusal of it is then followed too). A refusal that comes while an enroll
   call is out wins over that call's `retry_seconds`: the gate asks again as soon as it may. Until then it keeps the key it
   has. When the answer after a refusal names no site (no primary; with `STILEBASE_DOMAIN`, not that domain's own site),
   the gate leaves the site it held: everyone passes, and it reports the hosts it sees again, as before its first site.

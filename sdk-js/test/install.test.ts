@@ -322,6 +322,30 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL)).toHaveLength(2);
   });
 
+  it("follows a later refusal of a key it got back after one and that worked meanwhile", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    stilebase.decide = () => ({ status: 401 }); // refused, answered with the same key
+    now += 1_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    now += 11_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+    stilebase.decide = () => ({ status: 200, body: PAYMENT_REQUIRED }); // the key works
+    now += 11_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    stilebase.decide = () => ({ status: 401 }); // rotated later
+    now += 11_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    now += 11_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(3); // followed at once, not an hour later
+  });
+
   it("leaves its site only on the answer to a refusal, not on a later answer naming none", async () => {
     const g = gate();
     await g.check(at("example.com"));

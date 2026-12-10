@@ -409,6 +409,7 @@ class SiteGate implements Gate {
         discard(response);
         return { kind: "unusable" };
       }
+      this.accepted(site);
       return readAnswer(200, await response.json());
     } catch (error) {
       this.report(error);
@@ -473,6 +474,7 @@ class SiteGate implements Gate {
       }
       // Any other failure keeps the last good settings (a 401 after a rotated key, a 5xx, a timeout).
       if (answer.status !== 200) throw new Error(`Stilebase answered the settings ${answer.status}`);
+      this.accepted(site);
       const document: unknown = await answer.json();
       if (!isRecord(document)) throw new Error("Stilebase's settings aren't a JSON object: keeping the last good ones");
       const settings = parseSettings(document);
@@ -620,6 +622,11 @@ class SiteGate implements Gate {
     this.refusals++;
     this.unanswered = true;
     this.primaryAskAt = 0;
+  }
+
+  /** A call signed with the site's key was answered: a later refusal of that key is new, and followed. */
+  private accepted(site: Site): void {
+    if (this.refusedFor === site) this.refusedFor = null;
   }
 
   /** A signed POST to Stilebase. */

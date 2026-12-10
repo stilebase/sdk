@@ -105,6 +105,10 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
   review). After the gate moves to another site (an enroll answer names a new primary), a capture token issued by the
   old site is posted to the new one and refused there: one AgentView sample lost. *Waits:* no money or access involved,
   and a move between sites is rare. Fix: keep the deciding site on each queued capture, or drop the queue on a move.
+- **Python's `Hold` carries the site's signing secret** (install keys, 0.3 review), kept out of its repr only. JS
+  keeps it off the ticket (a site may log it). `dataclasses.asdict(hold)` or `vars(hold)` in a site's own debugging
+  would print it. *Waits:* only code that dumps the gate's internal objects shows it. Fix: keep the site in a
+  `WeakKeyDictionary` keyed by the hold, as JS does with its WeakMap.
 
 ## At Stilebase, not in the SDKs
 

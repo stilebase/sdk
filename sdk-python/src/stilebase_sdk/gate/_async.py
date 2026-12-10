@@ -22,6 +22,7 @@ from ._core import (
     Copy,
     Decision,
     Engine,
+    EnrollCall,
     GateOptions,
     Hold,
     Settings,
@@ -138,6 +139,8 @@ class AsyncGate(Engine):
             answer = await asyncio.wait_for(request, settings.settle_timeout)
             if answer.status_code in (401, 404):
                 self.refused(hold.site)
+            elif answer.status_code == 200:
+                self.accepted(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
             self.report(error)
@@ -190,6 +193,8 @@ class AsyncGate(Engine):
             answer = call.result()
             if answer.status_code in (401, 404):
                 self.refused(site)
+            elif answer.status_code == 200:
+                self.accepted(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
             self.report(error)
@@ -240,19 +245,19 @@ class AsyncGate(Engine):
             if self._first_enroll is None:
                 self._first_enroll = task
 
-    async def _enroll_call(self, host: str) -> None:
+    async def _enroll_call(self, call: EnrollCall) -> None:
         status: int | None = None
         retry_after: str | None = None
         body: Any = None
         try:
-            url, data, headers = self.enroll_post(host)
-            call = self.http.post(url, content=data, headers=headers, timeout=SETTINGS_TIMEOUT)
-            answer = await asyncio.wait_for(call, SETTINGS_TIMEOUT)
+            url, data, headers = self.enroll_post(call.host)
+            posting = self.http.post(url, content=data, headers=headers, timeout=SETTINGS_TIMEOUT)
+            answer = await asyncio.wait_for(posting, SETTINGS_TIMEOUT)
             status, retry_after, body = answer.status_code, answer.headers.get("retry-after"), json_body(answer.content)
         except Exception as error:
             self.report(error)
         finally:
-            self.take_enroll(host, status, retry_after, body)
+            self.take_enroll(call, status, retry_after, body)
 
     async def _send_captures(self) -> None:
         assert self._captures is not None

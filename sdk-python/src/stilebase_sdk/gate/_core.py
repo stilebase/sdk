@@ -580,6 +580,16 @@ def _disabled_by_env() -> bool:
     return os.environ.get("STILEBASE_DISABLED", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+@dataclass(frozen=True)
+class EnrollCall:
+    """An enroll call out: the host it reports, and what its answer is judged by."""
+
+    host: str
+    refusals: int  # refusals followed when it began: a newer one wins over its retry
+    answering: bool  # it began after a refusal not yet answered: its answer may leave the site
+    number: int
+
+
 class Engine:
     """What both drivers share: the site key, the options, the settings, the remembered answers and the breaker."""
 
@@ -596,9 +606,8 @@ class Engine:
         self.primary_ask_at = 0.0  # when to enroll the primary's host again, on `clock`
         self.refused_for: tuple[str, str] | None = None  # the site key a refusal last enrolled again for: once each
         self.refusals = 0  # refusals followed, counted: one during an enroll call wins over that call's retry
-        self.refusals_at_call = 0  # the count when the enroll call out began
         self.unanswered = False  # a refusal followed, not yet answered by a readable enroll answer begun after it
-        self.answering_at_call = False  # the call out began after such a refusal
+        self.enroll_calls = 0  # enroll calls begun, counted: only the latest one's end clears `enrolling`
         self.next_enroll_at = 0.0  # after a failed enroll call: no enroll call, for any host, before this
         self.dropped_due: OrderedDict[str, float] = OrderedDict()  # dropped host -> its wait, should it come back
         # reported host -> (when to ask again, how often seen), least recently seen first
@@ -650,7 +659,7 @@ class Engine:
         body = proof_answer(self.install[1], host, request.method, request.path)
         return None if body is None else respond(200, {"content-type": "text/plain; charset=utf-8"}, body)
 
-    def enroll_target(self, host: str) -> str | None:
+    def enroll_target(self, host: str) -> EnrollCall | None:
         """Notes the host seen; the host to report now, if one is due (one call at a time, at most every ENROLL_EVERY):
         the caller makes the call and hands its outcome to `take_enroll`."""
         now = self.options.clock()
@@ -678,14 +687,15 @@ class Engine:
                 # a due one seen most often, the most recently seen of those (made-up hosts are seen once)
                 due_hosts = [(seen, i, known) for i, (known, (due, seen)) in enumerate(self.hosts.items()) if due <= now]
                 target = max(due_hosts)[2] if due_hosts else None
-            if target is not None:
-                self.enroll_at = now
-                self.enrolling = True
-                self.refusals_at_call = self.refusals
-                self.answering_at_call = self.unanswered
-                if self.first_enroll_at is None:
-                    self.first_enroll_at = now
-            return target
+            if target is None:
+                return None
+            self.enroll_at = now
+            self.enrolling = True
+            self.enroll_calls += 1
+            if self.first_enroll_at is None:
+                self.first_enroll_at = now
+            # What the call's answer is judged by, its own (a slow call may still be out when the next begins).
+            return EnrollCall(target, self.refusals, self.unanswered, self.enroll_calls)
 
     def enroll_post(self, host: str) -> tuple[str, bytes, dict[str, str]]:
         assert self.install is not None
@@ -693,8 +703,9 @@ class Engine:
         payload = {"host": host, "nonce": new_nonce(), "source": source}
         return self.signed(self.install[1], f"/v1/gate/keys/{self.install[0]}/enroll", payload)
 
-    def take_enroll(self, host: str, status: int | None, retry_after: str | None, body: Any) -> None:
+    def take_enroll(self, call: EnrollCall, status: int | None, retry_after: str | None, body: Any) -> None:
         """An enroll call's outcome (status None: it failed). Never raises."""
+        host = call.host
         try:
             failed = status != 200
             try:
@@ -714,7 +725,7 @@ class Engine:
                 if self.domain:  # STILEBASE_DOMAIN: that domain's own site, never another of the account
                     own = answer.own
                     named = None if own is None else Primary(self.domain, own.gateway_id, own.secret, own.site_key)
-                answers = not failed and self.answering_at_call and self.refusals == self.refusals_at_call
+                answers = not failed and call.answering and self.refusals == call.refusals
                 if named is not None:
                     self.adopt(named)
                 elif answers and self.site is not None:
@@ -731,11 +742,13 @@ class Engine:
                 elif self.site is None:
                     self._keep_dropped(host, at)  # dropped while it was asked
                 # A refusal followed while this call was out (a key rotated meanwhile, say) wins over its retry.
-                if self.refusals == self.refusals_at_call and self.site is not None:
+                if self.refusals == call.refusals and self.site is not None:
                     if host == self.primary_host or self.primary_ask_at <= now:
                         self.primary_ask_at = at
         finally:
-            self.enrolling = False
+            with self._enroll_lock:
+                if call.number == self.enroll_calls:
+                    self.enrolling = False
 
     def adopt(self, primary: Primary) -> None:
         """Decides with the primary Stilebase named; another gateway starts afresh (settings, remembered, breaker)."""
@@ -789,6 +802,12 @@ class Engine:
             self.unanswered = True
             self.primary_ask_at = 0.0
 
+    def accepted(self, site: tuple[str, str] | None) -> None:
+        """A call signed with the site's key was answered: a later refusal of that key is new, and followed."""
+        with self._enroll_lock:
+            if site is not None and self.refused_for == site:
+                self.refused_for = None
+
     def cold_wait(self) -> float:
         """How long a cold start may still wait for its first enroll call and the settings (0: none left)."""
         if self.first_enroll_at is None:
@@ -816,6 +835,8 @@ class Engine:
         and applied under the lock a move to another site takes)."""
         if status in (401, 404):
             self.refused(site)
+        elif status == 200:
+            self.accepted(site)
         with self._site_lock:
             if generation is not None and generation != self.generation:
                 return
