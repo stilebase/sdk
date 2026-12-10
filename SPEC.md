@@ -21,7 +21,8 @@ payment** (`PAYMENT-SIGNATURE`, or the v1 `X-PAYMENT`, not empty) that gets no u
 ## 1. The key
 
 The gate reads `STILEBASE_KEY`, the **site key**: `sbk_` + the gateway's id (32 lowercase hex) + `_` + 64 lowercase
-hex. Surrounding whitespace is ignored; anything else is not a site key. The signing secret is `sbsec_` + those 64 hex.
+hex. Surrounding whitespace is ignored; anything else is not a site key (but may be an install key, `sbi_…`: section 11,
+from 0.3). The signing secret is `sbsec_` + those 64 hex.
 Without a valid key every request passes, and the gate warns once. The key belongs on the site's server only: it never
 goes to visitors, logs or error messages.
 
@@ -260,3 +261,84 @@ Every adapter builds what it sends the same way:
   impossible): as for any failure, a request without a payment goes to the site, and one with a payment gets a bare
   `503`, never the page. The gate reports it.
 - **A status line** always has a reason phrase: the standard one, or `Unknown` for a status without one (`520 Unknown`).
+
+## 11. Install keys (0.3)
+
+An **install key** serves every site of an account from one value: the gate finds its site, proves it serves it, and
+gets that site's key from Stilebase. Everything in sections 1 to 10 then applies with that site key.
+
+### The key
+
+`STILEBASE_KEY` = `sbi_` + the key's id (32 lowercase hex) + `_` + 64 lowercase hex (conformance `install_keys`).
+Surrounding whitespace is ignored. Its secret, used for the calls below and the proof, is `sbisec_` + those 64 hex. A
+value that's neither a site key nor an install key is no key (section 1). An install key, like a site key, never goes
+to visitors, logs or error messages.
+
+### The reported host
+
+The host the gate reports and proves (conformance `install_hosts`):
+
+- `STILEBASE_DOMAIN` when set (the option `domain`): a bare domain, checked at start. A value with a scheme, a path, a
+  port or anything but letters, digits, `-` and `.` is ignored with a warning, as if unset.
+- Otherwise the request's host (the `Host` header; on Workers and other Fetch-API runtimes, the request URL's host),
+  **normalized**: whitespace trimmed, lowercased, a default port (`:443`, `:80`) dropped, then a trailing `.` dropped
+  (before any other port too). Any other port is kept: Stilebase ignores such a host and tells the owner why.
+
+### Enrolling
+
+`POST <stilebase>/v1/gate/keys/<key id, with dashes>/enroll`, signed as in section 2 with the install key's secret:
+
+```json
+{"host": "example.com", "nonce": "<32 lowercase hex, random, new for every call>"}
+```
+
+Stilebase refuses a nonce it has seen for this key in the last ten minutes, so a copied call can't be sent again.
+
+The answer (`200`, conformance `enroll_answers`):
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `ready`, `verifying`, `failed`, `ignored`, `claimed` or `waiting`: about the host reported |
+| `retry_seconds` | When to ask about this host again (the gate waits at least 30 seconds) |
+| `gateway_id`, `site_key` | With `ready`: the host's site, and its site key |
+| `primary` | `{"host", "gateway_id", "site_key"}`: the key's primary site, when it has one |
+| `reason` | With `waiting`, `failed` and `ignored`: why, in words for the owner |
+
+**Every request is decided with the primary** (`primary.site_key`, with `primary.gateway_id`), whatever its host: a
+request can't pick another of the account's sites by sending another `Host`. The host still goes to Stilebase with
+each call (`request.host`, below), which records it.
+
+- **No primary yet:** every request passes. The gate reports the hosts it sees: one enroll call at a time, at most one
+  every 10 seconds, each host asked again no sooner than its `retry_seconds`; at most 8 hosts kept, the least recently
+  seen dropped first.
+- **A primary:** the gate stops reporting other hosts and decides with the primary's key. It enrolls again (for the
+  primary's host) after `retry_seconds`, and at once (at most every 30 seconds) when a call with the site key is
+  refused with `401` (the site's key was rotated): the new answer carries the new key. Until then it keeps the key it
+  has.
+- **Refused or failed enroll calls** (`401`, any other status, a timeout, a body that isn't a JSON object or has no
+  known `status`): the gate keeps what it holds and asks again after the answer's `Retry-After` seconds when it's a
+  number (at least 30, at most 3600), else 60 seconds, or 3600 after a `401` without one.
+- **The first request** of a process waits for one enroll call and the primary's settings, within the 3 seconds of
+  section 3 in all; past them it passes, and the calls go on in the background (on Workers, through `waitUntil`).
+- Nothing is written to disk: a new process enrolls again.
+
+### The proof
+
+While it holds an install key, the gate answers Stilebase's check itself, before anything else (no call to Stilebase,
+never remembered, skipped paths or not): a `GET` or `HEAD` of `/.well-known/stilebase-verify.txt` whose query has `n`
+(1 to 128 characters of `A-Z a-z 0-9 - _`) and `s` (64 lowercase hex), where `s` equals
+
+    hex(HMAC-SHA256(secret, "challenge:" + host + ":" + n))
+
+with `host` the reported host (above), compared in constant time. The answer is `200`, `Content-Type: text/plain`,
+`Cache-Control: no-store`, body
+
+    stilebase-verify=<hex(HMAC-SHA256(secret, "verify:" + host + ":" + n))>
+
+(conformance `challenges`). Any other request of that path (no query, a wrong `s`) goes on as usual, to the site.
+
+### `request.host`
+
+With an install key, `decide` and `settle` carry the reported host in `request` (`"host": "shop.example.com"`), so the
+owner sees which host a request came to when it's decided under the primary. Section 6's rule stays: `path` never
+carries the host. With a site key it's left out.
