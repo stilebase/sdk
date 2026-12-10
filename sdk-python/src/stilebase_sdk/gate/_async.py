@@ -136,7 +136,7 @@ class AsyncGate(Engine):
             url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             request = self.http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             answer = await asyncio.wait_for(request, settings.settle_timeout)
-            if answer.status_code == 401:
+            if answer.status_code in (401, 404):
                 self.refused(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
@@ -188,7 +188,7 @@ class AsyncGate(Engine):
                 self.report(TimeoutError(f"Stilebase didn't answer within {round(seconds * 1000)} ms"))
                 return UNUSABLE
             answer = call.result()
-            if answer.status_code == 401:
+            if answer.status_code in (401, 404):
                 self.refused(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
@@ -197,6 +197,10 @@ class AsyncGate(Engine):
         except Exception as error:
             self.report(error)
             return UNUSABLE
+
+    def left_site(self) -> None:
+        self._asking.clear()  # decisions shared for the old gateway
+        self._settings_task = None  # its load runs on, dropped when it ends; the new gateway's starts afresh
 
     async def _settings(self, wait: float | None = None) -> Settings | None:
         """`wait`: what's left of a cold start's budget (install keys); None: the usual SETTINGS_TIMEOUT."""

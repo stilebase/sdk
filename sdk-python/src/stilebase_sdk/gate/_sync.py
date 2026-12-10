@@ -107,7 +107,7 @@ class SyncGate(Engine):
             settings = self.settings or Settings()
             url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
-            if answer.status_code == 401:
+            if answer.status_code in (401, 404):
                 self.refused(hold.site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
@@ -146,7 +146,7 @@ class SyncGate(Engine):
             site = site or self.site
             url, data, headers = self.signed_post(name, body, site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(seconds))
-            if answer.status_code == 401:
+            if answer.status_code in (401, 404):
                 self.refused(site)
             return read_answer(answer.status_code, json_body(answer.content))
         except httpx.PoolTimeout as error:
@@ -183,6 +183,9 @@ class SyncGate(Engine):
                 self._refreshing = True
             self._background(self._refresh)
         return self.settings
+
+    def left_site(self) -> None:
+        self._refreshing = False  # the old gateway's refresh runs on, dropped when it ends; the new one's may start
 
     def _refresh(self) -> None:
         try:

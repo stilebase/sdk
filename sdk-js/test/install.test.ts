@@ -191,6 +191,20 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL)).toHaveLength(9); // all 8 asked: nothing due before the hour
   });
 
+  it("finds the site's own host however often made-up hosts are sent", async () => {
+    stilebase.enroll = () => ({ status: 200, body: { status: "failed", retry_seconds: 3600 } });
+    const g = gate();
+    for (let round = 0; round < 2; round++) for (let i = 0; i < 8; i++) await g.check(at(`junk${i}.test`)); // each seen twice
+    await tick();
+    for (let k = 0; k < 12; k++) {
+      now += 10_000;
+      await g.check(at(`junk${k % 8}.test`));
+      await g.check(at("example.com"));
+      await tick();
+    }
+    expect(stilebase.to(ENROLL).map((c) => c.body!.host)).toContain("example.com");
+  });
+
   it("with STILEBASE_DOMAIN, decides only with that domain's own site, never the key's primary", async () => {
     stilebase.enroll = () => ({ status: 200, body: { status: "verifying", retry_seconds: 30, primary: PRIMARY } });
     const g = gate({ domain: "shop.example.com" });
@@ -205,6 +219,44 @@ describe("a gate with an install key", () => {
     await g.check(at("shop.example.com", "/", GPTBOT));
     await tick();
     expect(stilebase.to(ENROLL).at(-1)!.body!.host).toBe("shop.example.com"); // asked again about its own domain
+  });
+
+  it("never remembers a pass the old site gave after a switch to another", async () => {
+    const other = "11111111-2222-4333-8444-555555555555";
+    const otherKey = `sbk_${other.replaceAll("-", "")}_${"12".repeat(32)}`;
+    const toOther: string[] = [];
+    const settingsDocument = (stilebase.settings as { body: unknown }).body;
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (!path.startsWith(`/v1/gate/sites/${other}/`)) return stilebase.fetch(input, init);
+      toOther.push(path);
+      const body = path.endsWith("/settings") ? settingsDocument : PAYMENT_REQUIRED;
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const g = gate({ fetch });
+    await g.check(at("example.com")); // gateway A
+    stilebase.decide = () => ({ status: 200, delayMs: 50, body: { action: "pass", remember: { seconds: 600 } } }); // A watches
+    stilebase.enroll = () => ({ status: 200, body: { status: "ready", retry_seconds: 3600, primary: { host: "example.com", gateway_id: other, site_key: otherKey } } });
+    now += 3_600_000; // the primary due again: B is named while A's decide is out
+    expect(await g.check(at("example.com", "/", GPTBOT))).toMatchObject({ action: "pass" });
+    await tick();
+    now += 1_000;
+    expect(await g.check(at("example.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 }); // asked again
+    expect(toOther).toContain(`/v1/gate/sites/${other}/decide`);
+  });
+
+  it("enrolls again at once when its site is gone (404), not an hour later", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    expect(stilebase.to(ENROLL)).toHaveLength(1);
+    stilebase.settings = { status: 404 };
+    now += 301_000; // the settings due again
+    await g.check(at("example.com"));
+    await tick();
+    now += 1_000;
+    await g.check(at("example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
   });
 
   it("after a switch to another site, a failed load of the old site's settings doesn't hold off the new one's", async () => {

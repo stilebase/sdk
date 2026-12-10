@@ -652,8 +652,10 @@ class Engine:
                 due, seen = self.hosts.pop(host, (0.0, 0))
                 self.hosts[host] = (due, seen + 1)
                 if len(self.hosts) > MAX_HOSTS:
+                    # never the host just seen; one already asked about (waiting for its retry) before one due; then
                     # the one seen least often, the least recently seen of those (min keeps the first)
-                    del self.hosts[min(self.hosts, key=lambda known: self.hosts[known][1])]
+                    others = [known for known in self.hosts if known != host]
+                    del self.hosts[min(others, key=lambda known: (self.hosts[known][0] <= now, self.hosts[known][1]))]
             if self.enrolling and self.enroll_at is not None and now - self.enroll_at < SETTINGS_TIMEOUT + 0.5:
                 return None
             if self.enroll_at is not None and now - self.enroll_at < ENROLL_EVERY:
@@ -708,11 +710,16 @@ class Engine:
             self.settings_at = None
             self.remembered = RememberCache()
             self.breaker = Breaker()
+            self.left_site()
         self.site = (primary.gateway_id, primary.secret)
         self.primary_host = primary.host
 
+    def left_site(self) -> None:
+        """The gate moved to another gateway: the drivers drop what was in flight for the old one."""
+
     def refused(self, site: tuple[str, str] | None) -> None:
-        """A call with the install key's site key was refused (401, rotated): enroll again soon, at most every 30 s."""
+        """A call with the install key's site key was refused (401, rotated) or its site is gone (404, archived): enroll
+        again soon, at most every 30 s."""
         now = self.options.clock()
         if self.install is None or site is None or self.site != site:
             return
@@ -736,7 +743,7 @@ class Engine:
         a 404: the gateway was removed, so everyone passes. An answer for a gateway no longer served is dropped."""
         if generation is not None and generation != self.generation:
             return
-        if status == 401:
+        if status in (401, 404):
             self.refused(site)
         try:
             if status == 404:
@@ -801,7 +808,8 @@ class Engine:
         waited on another's decision: it does what it says, but never counts for the breaker, remembers or captures.
         `site`: the one `decide` was signed for (an install key's primary may change while it's asked)."""
         payment = request.payment is not None
-        if asking is not None and answer.counted:
+        current = site is None or site == self.site  # a site left meanwhile: its answer is this request's alone
+        if asking is not None and answer.counted and current:
             self.breaker.record(answer.usable, self.options.clock(), settings, asking)
         elif asking is not None:
             self.breaker.release(asking)  # never reached Stilebase (a pool wait): counts nothing, frees a probe
@@ -816,7 +824,7 @@ class Engine:
                 hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes), site or self.site)
             decision = Pass(decision.response_headers, hold, capture)
             plain = hold is None and not decision.response_headers and decision.capture is None
-            if asking is not None and answer.remember and not payment and plain:
+            if asking is not None and answer.remember and not payment and plain and current:
                 # Only a plain pass is remembered: one with headers, a capture or a hold is about this request alone.
                 self.remembered.put(asking.key, self.options.clock() + answer.remember, settings.cache_max_entries)
         return decision

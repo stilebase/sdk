@@ -120,12 +120,15 @@ const PASS: GateDecision = { action: "pass", responseHeaders: {}, capture: null 
 
 type Seen = Map<string, { due: number; seen: number }>;
 
-/** The host to drop when there are too many: the one seen least often, the least recently seen of those. */
-function leastSeen(hosts: Seen): string {
+/** The host to drop when there are too many: never the one just seen; one already asked about (waiting for its
+ * retry) before one due; then the one seen least often, the least recently seen of those. */
+function leastSeen(hosts: Seen, just: string, now: number): string {
   let out: string | null = null;
-  let fewest = Infinity;
-  for (const [host, { seen }] of hosts) {
-    if (seen < fewest) [out, fewest] = [host, seen];
+  let rank = Infinity;
+  for (const [host, { due, seen }] of hosts) {
+    if (host === just) continue;
+    const r = (due > now ? 0 : Number.MAX_SAFE_INTEGER / 2) + seen;
+    if (r < rank) [out, rank] = [host, r];
   }
   return out!;
 }
@@ -148,7 +151,7 @@ class SiteGate implements Gate {
   private readonly domain: string | null;
   private primaryHost: string | null = null;
   private primaryAskAt = 0; // when to enroll the primary's host again
-  private refusedAt = 0; // the last time a call with the site key was refused (401)
+  private refusedAt = 0; // the last time a call with the site key was refused (401) or its site was gone (404)
   // reported host -> when to ask about it again and how often it was seen, least recently seen first
   private readonly hosts = new Map<string, { due: number; seen: number }>();
   // the site each hold was decided for (an install key's primary may change before it settles); never on the ticket,
@@ -303,15 +306,17 @@ class SiteGate implements Gate {
         this.report(new Error(`Stilebase didn't answer within ${budget} ms`));
         if (waitUntil) waitUntil(asked);
       }
-      // A probe forgotten as stale (another has started since) counts nothing.
-      if (probe === 0 || this.probeUntil === probe) this.breaker(answer.kind !== "unusable", settings);
+      // A probe forgotten as stale (another has started since) counts nothing; nor does an answer for a site the gate
+      // has since left (an install key's primary changed while it was asked).
+      if (this.site === site && (probe === 0 || this.probeUntil === probe)) this.breaker(answer.kind !== "unusable", settings);
     }
 
     switch (answer.kind) {
       case "pass": {
         // Only a plain pass is remembered: one with headers or a capture is asked again.
         const plain = !answer.capture && Object.keys(answer.responseHeaders).length === 0;
-        if (answer.rememberSeconds && !paying && plain) this.remember(key, answer.rememberSeconds, settings.cache_max_entries);
+        const current = this.site === site; // a site left meanwhile: its pass is this request's alone
+        if (answer.rememberSeconds && !paying && plain && current) this.remember(key, answer.rememberSeconds, settings.cache_max_entries);
         return { action: "pass", responseHeaders: answer.responseHeaders, capture: answer.capture };
       }
       case "respond":
@@ -396,7 +401,7 @@ class SiteGate implements Gate {
     try {
       const response = await this.post(site.secret, path, payload, budgetMs);
       if (response.status !== 200) {
-        if (response.status === 401) this.refused(site);
+        if (response.status === 401 || response.status === 404) this.refused(site);
         discard(response);
         return { kind: "unusable" };
       }
@@ -455,7 +460,7 @@ class SiteGate implements Gate {
       const headers = { ...(await signedHeaders(site.secret, "GET", path, EMPTY, this.wall())), "Stilebase-Client": this.client };
       const answer = await this.fetch(this.api + path, { headers, signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS) });
       if (answer.status !== 200) discard(answer);
-      if (answer.status === 401) this.refused(site);
+      if (answer.status === 401 || answer.status === 404) this.refused(site);
       if (answer.status === 404) {
         if (!applies()) return;
         this.settings = null; // the gateway was removed: everyone passes
@@ -492,7 +497,7 @@ class SiteGate implements Gate {
       const known = this.hosts.get(host) ?? { due: 0, seen: 0 };
       this.hosts.delete(host);
       this.hosts.set(host, { due: known.due, seen: known.seen + 1 });
-      if (this.hosts.size > MAX_HOSTS) this.hosts.delete(leastSeen(this.hosts));
+      if (this.hosts.size > MAX_HOSTS) this.hosts.delete(leastSeen(this.hosts, host, now));
     }
     if (this.enrolling && now - this.enrollAt < SETTINGS_TIMEOUT_MS + 500) return;
     if (this.enrollAt && now - this.enrollAt < ENROLL_EVERY_MS) return;
@@ -557,7 +562,8 @@ class SiteGate implements Gate {
     this.primaryHost = primary.host;
   }
 
-  /** A call with the install key's site key was refused (rotated): enroll again soon, at most every 30 seconds. */
+  /** A call with the install key's site key was refused (rotated, 401) or its site is gone (archived, 404): enroll
+   * again soon, at most every 30 seconds. */
   private refused(site: Site): void {
     if (!this.install || this.site !== site || this.now() - this.refusedAt < REFUSED_EVERY_MS) return;
     this.refusedAt = this.now();

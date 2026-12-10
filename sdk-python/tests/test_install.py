@@ -32,6 +32,7 @@ from tests.fake_stilebase import (
     PRIMARY,
     READY,
     REQUIRED_402,
+    SECRET,
     SETTLE_AFTER,
     VECTORS,
     FakeStilebase,
@@ -223,6 +224,38 @@ async def test_keeps_8_hosts_and_reports_the_one_seen_most(kind: str) -> None:
 
 
 @KINDS
+async def test_finds_the_sites_own_host_however_often_made_up_hosts_are_sent(kind: str) -> None:
+    stilebase = FakeStilebase(enroll=(200, {"status": "failed", "retry_seconds": 3600}))
+    h = Harness(kind, stilebase)
+    for _ in range(2):
+        for i in range(8):  # each seen twice
+            await h.check(at(f"junk{i}.test"))
+    await h.settled()
+    for k in range(12):
+        h.clock.at += 10
+        await h.check(at(f"junk{k % 8}.test"))
+        await h.check(at("example.com"))
+        await h.settled()
+    assert "example.com" in [e["host"] for e in h.enrolled()]
+
+
+@KINDS
+async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
+    stilebase = FakeStilebase()
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    assert len(h.enrolled()) == 1
+    stilebase.settings_answer = (404, {})
+    h.clock.at += 301  # the settings due again
+    await h.check(at("example.com"))
+    await h.settled()
+    h.clock.at += 1
+    await h.check(at("example.com"))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+
+
+@KINDS
 async def test_with_stilebase_domain_decides_only_with_its_own_site(kind: str) -> None:
     stilebase = FakeStilebase(
         enroll=(200, {"status": "verifying", "retry_seconds": 30, "primary": PRIMARY}), decide=(200, REQUIRED_402)
@@ -310,6 +343,36 @@ async def test_settles_with_the_site_it_was_decided_for(kind: str) -> None:
     assert isinstance(decision, Pass) and decision.hold is not None
     await h.settle(decision.hold)
     assert stilebase.to("settle")[0].body["request"]["host"] == "example.com"
+
+
+@KINDS
+async def test_never_remembers_a_pass_the_old_site_gave_after_a_switch(kind: str) -> None:
+    stilebase = FakeStilebase(decide=(200, {"action": "pass", "remember": {"seconds": 600}}))
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    other = Primary("example.com", "11111111-2222-4333-8444-555555555555", SECRET, "")  # the fake checks the secret
+    if isinstance(h.gate, SyncGate):
+        asked = h.gate._ask
+
+        def ask_then_switch(*args: Any) -> Any:
+            answer = asked(*args)
+            h.gate.adopt(other)  # an enroll answer named another primary while decide was out
+            return answer
+
+        h.gate._ask = ask_then_switch  # type: ignore[method-assign,assignment]
+    else:
+        asked_async = h.gate._ask
+
+        async def ask_then_switch_async(*args: Any) -> Any:
+            answer = await asked_async(*args)
+            h.gate.adopt(other)
+            return answer
+
+        h.gate._ask = ask_then_switch_async  # type: ignore[method-assign,assignment]
+    before = len(stilebase.to("decide"))
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.check(at("example.com", "/", GPTBOT))
+    assert len(stilebase.to("decide")) == before + 2  # the old site's pass wasn't remembered for the new one
 
 
 @KINDS
