@@ -96,12 +96,13 @@ class EnrollAnswer:
     primary: Primary | None
     ask_again_seconds: int
     own: Primary | None = None  # the reported host's own site when it's `ready` (host empty)
+    readable: bool = True  # False: not a JSON object with a known `status`, a failed call (its wait holds the key)
 
 
 def read_enroll_answer(document: Any) -> EnrollAnswer:
     """The primary site an enroll answer names, and when to ask again about the host reported."""
     if not isinstance(document, dict) or document.get("status") not in _STATUSES:
-        return EnrollAnswer(None, UNREADABLE_RETRY_SECONDS)
+        return EnrollAnswer(None, UNREADABLE_RETRY_SECONDS, readable=False)
     retry = document.get("retry_seconds")
     ask_again = UNREADABLE_RETRY_SECONDS
     if isinstance(retry, (int, float)) and not isinstance(retry, bool) and math.isfinite(retry):

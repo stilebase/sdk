@@ -157,7 +157,7 @@ async def test_enrolls_on_the_first_request_then_decides_with_the_primary(kind: 
     decision = await h.check(at("Example.COM:443", "/page", GPTBOT))
     assert isinstance(decision, Respond) and decision.status == 402
     [enroll] = h.enrolled()
-    assert enroll["host"] == "example.com" and len(enroll["nonce"]) == 32
+    assert enroll["host"] == "example.com" and len(enroll["nonce"]) == 32 and enroll["source"] == "request"
     assert len(stilebase.to("settings")) == 1
     assert stilebase.to("decide")[0].body["request"] == {
         "method": "GET",
@@ -294,6 +294,41 @@ def test_settings_for_a_site_the_gate_has_left_never_apply() -> None:
 
 
 @KINDS
+@pytest.mark.parametrize("body", [{"status": "surprise"}, "<html>Bad gateway</html>"])
+async def test_takes_an_answer_it_cant_read_as_a_failed_call_for_every_host(kind: str, body: Any) -> None:
+    stilebase = FakeStilebase(enroll=(200, body))
+    h = Harness(kind, stilebase)
+    await h.check(at("a.example.com"))
+    await h.settled()
+    for i in range(5):
+        h.clock.at += 10
+        await h.check(at(f"h{i}.example.com"))
+        await h.settled()
+    assert len(h.enrolled()) == 1  # a minute for the whole key
+    h.clock.at += 15
+    await h.check(at("h0.example.com"))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+
+
+@KINDS
+async def test_asks_again_soon_when_its_site_key_is_refused_while_an_enroll_call_is_out(kind: str) -> None:
+    stilebase = FakeStilebase()
+    h = Harness(kind, stilebase)
+    await h.check(at("example.com"))
+    stilebase.enroll_delay = 0.05  # the hourly call is out; its answer has the old key
+    stilebase.decide = (401, {})  # rotated meanwhile
+    h.clock.at += 3600
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 2
+    h.clock.at += 10
+    await h.check(at("example.com", "/", GPTBOT))
+    await h.settled()
+    assert len(h.enrolled()) == 3  # not an hour later
+
+
+@KINDS
 async def test_enrolls_again_at_once_when_its_site_is_gone(kind: str) -> None:
     stilebase = FakeStilebase()
     h = Harness(kind, stilebase)
@@ -352,7 +387,7 @@ async def test_answers_the_proof_itself(kind: str) -> None:
 async def test_reports_stilebase_domain_instead_of_the_host(kind: str) -> None:
     h = Harness(kind, FakeStilebase(), domain="Shop.Example.com")
     await h.check(at("10.0.0.5:8080"))
-    assert h.enrolled()[0]["host"] == "shop.example.com"
+    assert (h.enrolled()[0]["host"], h.enrolled()[0]["source"]) == ("shop.example.com", "domain")
     bad = Harness(kind, FakeStilebase(), domain="https://example.com")
     assert any("STILEBASE_DOMAIN isn't a bare domain" in str(e) for e in bad.errors)
 

@@ -152,6 +152,7 @@ class SiteGate implements Gate {
   private primaryHost: string | null = null;
   private primaryAskAt = 0; // when to enroll the primary's host again
   private refusedFor: Site | null = null; // the site key a refusal (401, 404) last enrolled again for: once each
+  private refusals = 0; // refusals followed, counted: one during an enroll call wins over that call's retry
   private nextEnrollAt = 0; // after a failed enroll call: no enroll call, for any host, before this
   // reported host -> when to ask about it again and how often it was seen, least recently seen first
   private readonly hosts = new Map<string, { due: number; seen: number }>();
@@ -528,17 +529,20 @@ class SiteGate implements Gate {
     const install = this.install!;
     let askAgain: number;
     let failed = true;
+    const refusals = this.refusals;
     try {
       const path = `/v1/gate/keys/${install.keyId}/enroll`;
-      const response = await this.post(install.secret, path, { host, nonce: newNonce() }, SETTINGS_TIMEOUT_MS);
+      const source = this.domain ? "domain" : "request"; // a request's Host is the visitor's: never a first site alone
+      const response = await this.post(install.secret, path, { host, nonce: newNonce(), source }, SETTINGS_TIMEOUT_MS);
       if (response.status !== 200) {
         discard(response);
         askAgain = failedRetrySeconds(response.status, response.headers.get("retry-after"));
         this.report(new Error(`Stilebase answered the install key's enroll call ${response.status}`));
       } else {
         const answer = readEnrollAnswer(await response.json());
-        askAgain = answer.askAgainSeconds;
-        failed = false;
+        failed = !answer.readable;
+        askAgain = failed ? failedRetrySeconds(200, response.headers.get("retry-after")) : answer.askAgainSeconds;
+        if (failed) this.report(new Error("Stilebase's answer to the install key's enroll call isn't one this version reads"));
         // With STILEBASE_DOMAIN the gate serves that domain's own site, never another site of the account.
         if (this.domain) {
           if (answer.own) this.adopt({ host: this.domain, ...answer.own });
@@ -553,6 +557,8 @@ class SiteGate implements Gate {
     const known = this.hosts.get(host);
     if (known) known.due = at;
     else if (!this.site) this.keepDropped(host, at); // dropped while it was asked
+    // A refusal followed while this call was out (a key rotated meanwhile, say) wins over its retry: asked again.
+    if (this.refusals !== refusals) return;
     if (this.site && (host === this.primaryHost || this.primaryAskAt <= this.now())) this.primaryAskAt = at;
   }
 
@@ -587,6 +593,7 @@ class SiteGate implements Gate {
   private refused(site: Site): void {
     if (!this.install || this.site !== site || this.refusedFor === site) return;
     this.refusedFor = site;
+    this.refusals++;
     this.primaryAskAt = 0;
   }
 

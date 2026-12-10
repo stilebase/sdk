@@ -289,8 +289,14 @@ The host the gate reports and proves (conformance `install_hosts`):
 `POST <stilebase>/v1/gate/keys/<key id, with dashes>/enroll`, signed as in section 2 with the install key's secret:
 
 ```json
-{"host": "example.com", "nonce": "<32 lowercase hex, random, new for every call>"}
+{"host": "example.com", "nonce": "<32 lowercase hex, random, new for every call>", "source": "domain"}
 ```
+
+`source` says where the gate took the host: `"domain"` from `STILEBASE_DOMAIN`, `"request"` from a request (left out,
+Stilebase reads `"request"`). A request's `Host` is the visitor's choice, and a visitor can make Stilebase's check of
+their own domain reach the gate, which answers it for any host. So a host from a request never becomes the account's
+first site by its check alone: it waits for the owner's yes in the dashboard (`waiting`), while one from
+`STILEBASE_DOMAIN` is added once its check passes. Hosts next to the account's verified sites are added either way.
 
 Stilebase refuses a nonce it has seen for this key for at least ten minutes (longer than a
 timestamp's window), so a copied call can't be sent again.
@@ -320,17 +326,19 @@ come later (0.3.x).
   (waiting for its `retry_seconds`) before one due among those, then the least recently seen. A dropped host's wait is
   kept (the last 64), so one that comes back is still waiting. Each call reports the due host seen most often (the
   most recently seen of those). So made-up `Host` values are each asked about once and then wait, and the site's own
-  host is reported. On a public server, `STILEBASE_DOMAIN` avoids the question.
+  host is reported; even one that passes Stilebase's check waits for the owner's yes (`source`, above). On a public
+  server, `STILEBASE_DOMAIN` avoids the question.
 - **A primary** (or, with `STILEBASE_DOMAIN`, its own site): the gate stops reporting other hosts and decides with
   that site's key. When it moves to another site, what it held for the old one goes: settings, remembered passes, the
   breaker, decisions in flight; an answer the old site gives afterwards decides its own request only (never remembered,
   never counted by the breaker), and a held payment still settles with the site that decided it. It enrolls again (for the
   primary's host) after `retry_seconds`, and at once when a call with the site key is refused with `401` (the site's
   key was rotated: the new answer carries the new key) or answered `404` (the site was archived or removed: the new
-  answer names the key's primary now, if any), once for each site key it holds. Until then it keeps the key it
+  answer names the key's primary now, if any), once for each site key it holds. A refusal that comes while an enroll
+  call is out wins over that call's `retry_seconds`: the gate asks again as soon as it may. Until then it keeps the key it
   has.
-- **Refused or failed enroll calls** (`401`, any other status, a timeout, a body that isn't a JSON object or has no
-  known `status`): the gate keeps what it holds and asks again after the answer's `Retry-After` seconds when it's a
+- **Refused or failed enroll calls** (`401`, any other status, a timeout, a `200` whose body isn't a JSON object or
+  has no known `status`): the gate keeps what it holds and asks again after the answer's `Retry-After` seconds when it's a
   number (at least 30, at most 3600), else 60 seconds, or 3600 after a `401` without one. That wait holds every enroll
   call of the key, for any host, a refusal's included.
 - **The first request** of a process waits for one enroll call and the primary's settings, within the 3 seconds of

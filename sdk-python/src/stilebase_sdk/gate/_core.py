@@ -595,6 +595,8 @@ class Engine:
         self.primary_host: str | None = None
         self.primary_ask_at = 0.0  # when to enroll the primary's host again, on `clock`
         self.refused_for: tuple[str, str] | None = None  # the site key a refusal last enrolled again for: once each
+        self.refusals = 0  # refusals followed, counted: one during an enroll call wins over that call's retry
+        self.refusals_at_call = 0  # the count when the enroll call out began
         self.next_enroll_at = 0.0  # after a failed enroll call: no enroll call, for any host, before this
         self.dropped_due: OrderedDict[str, float] = OrderedDict()  # dropped host -> its wait, should it come back
         # reported host -> (when to ask again, how often seen), least recently seen first
@@ -677,13 +679,16 @@ class Engine:
             if target is not None:
                 self.enroll_at = now
                 self.enrolling = True
+                self.refusals_at_call = self.refusals
                 if self.first_enroll_at is None:
                     self.first_enroll_at = now
             return target
 
     def enroll_post(self, host: str) -> tuple[str, bytes, dict[str, str]]:
         assert self.install is not None
-        return self.signed(self.install[1], f"/v1/gate/keys/{self.install[0]}/enroll", {"host": host, "nonce": new_nonce()})
+        source = "domain" if self.domain else "request"  # a request's Host is the visitor's: never a first site alone
+        payload = {"host": host, "nonce": new_nonce(), "source": source}
+        return self.signed(self.install[1], f"/v1/gate/keys/{self.install[0]}/enroll", payload)
 
     def take_enroll(self, host: str, status: int | None, retry_after: str | None, body: Any) -> None:
         """An enroll call's outcome (status None: it failed). Never raises."""
@@ -692,6 +697,10 @@ class Engine:
             failed = status != 200
             if status == 200:
                 answer = read_enroll_answer(body)
+                if not answer.readable:  # a failed call: Retry-After, else a minute, for the whole key
+                    failed = True
+                    answer = EnrollAnswer(None, failed_retry_seconds(200, retry_after), readable=False)
+                    self.report(GateError("Stilebase's answer to the install key's enroll call isn't one this version reads"))
             elif status is not None:
                 self.report(GateError(f"Stilebase answered the install key's enroll call {status}"))
             now = self.options.clock()
@@ -708,8 +717,10 @@ class Engine:
                     self.hosts[host] = (at, self.hosts[host][1])
                 elif self.site is None:
                     self._keep_dropped(host, at)  # dropped while it was asked
-                if self.site is not None and (host == self.primary_host or self.primary_ask_at <= now):
-                    self.primary_ask_at = at
+                # A refusal followed while this call was out (a key rotated meanwhile, say) wins over its retry.
+                if self.refusals == self.refusals_at_call and self.site is not None:
+                    if host == self.primary_host or self.primary_ask_at <= now:
+                        self.primary_ask_at = at
         finally:
             self.enrolling = False
 
@@ -745,6 +756,7 @@ class Engine:
         if self.install is None or site is None or self.site != site or self.refused_for == site:
             return
         self.refused_for = site
+        self.refusals += 1
         self.primary_ask_at = 0.0
 
     def cold_wait(self) -> float:

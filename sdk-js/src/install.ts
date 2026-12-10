@@ -71,15 +71,17 @@ export interface EnrollAnswer {
   primary: { host: string; gatewayId: string; secret: string; siteKey: string } | null;
   own: { gatewayId: string; secret: string; siteKey: string } | null;
   askAgainSeconds: number;
+  /** false: not a JSON object with a known `status`, a failed call (its wait holds every enroll call of the key) */
+  readable: boolean;
 }
 
 export function readEnrollAnswer(document: unknown): EnrollAnswer {
   if (!isRecord(document) || typeof document.status !== "string" || !STATUSES.has(document.status)) {
-    return { primary: null, own: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS };
+    return { primary: null, own: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS, readable: false };
   }
   const retry = document.retry_seconds;
   const askAgainSeconds = typeof retry === "number" && Number.isFinite(retry) ? Math.max(MIN_RETRY_SECONDS, Math.ceil(retry)) : UNREADABLE_RETRY_SECONDS;
-  return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, askAgainSeconds };
+  return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, askAgainSeconds, readable: true };
 }
 
 function siteOf(value: Record<string, unknown>): EnrollAnswer["own"] {

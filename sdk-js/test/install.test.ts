@@ -104,7 +104,7 @@ describe("a gate with an install key", () => {
 
     const [enroll, ...more] = stilebase.to(ENROLL);
     expect(more).toEqual([]);
-    expect(enroll!.body).toEqual({ host: "example.com", nonce: expect.stringMatching(/^[0-9a-f]{32}$/) });
+    expect(enroll!.body).toEqual({ host: "example.com", nonce: expect.stringMatching(/^[0-9a-f]{32}$/), source: "request" });
     const bytes = new TextEncoder().encode(JSON.stringify(enroll!.body));
     const signed = await signedHeaders(INSTALL_SECRET, "POST", ENROLL, bytes, NOW);
     expect(enroll!.headers.get("stilebase-signature")).toBe(signed["Stilebase-Signature"]);
@@ -288,6 +288,38 @@ describe("a gate with an install key", () => {
     expect(stilebase.to(ENROLL).filter((c) => c.body!.host === "example.com")).toHaveLength(1);
   });
 
+  it.each([{ status: "surprise" }, "<html>Bad gateway</html>"])("takes an answer it can't read as a failed call, for every host (%s)", async (body) => {
+    stilebase.enroll = () => ({ status: 200, body });
+    const g = gate();
+    await g.check(at("a.example.com"));
+    await tick();
+    for (let i = 0; i < 5; i++) {
+      now += 10_000;
+      await g.check(at(`h${i}.example.com`));
+      await tick();
+    }
+    expect(stilebase.to(ENROLL)).toHaveLength(1); // a minute for the whole key
+    now += 15_000;
+    await g.check(at("h0.example.com"));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+  });
+
+  it("asks again soon when its site key is refused while an enroll call is out", async () => {
+    const g = gate();
+    await g.check(at("example.com"));
+    stilebase.enroll = () => ({ status: 200, delayMs: 50, body: { status: "ready", retry_seconds: 3600, gateway_id: GATEWAY_ID, site_key: KEY, primary: PRIMARY } });
+    stilebase.decide = () => ({ status: 401 }); // rotated while the hourly call is out; its answer has the old key
+    now += 3_600_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(2);
+    now += 10_000;
+    await g.check(at("example.com", "/", GPTBOT));
+    await tick();
+    expect(stilebase.to(ENROLL)).toHaveLength(3); // not an hour later
+  });
+
   it("enrolls again at once when its site is gone (404), not an hour later", async () => {
     const g = gate();
     await g.check(at("example.com"));
@@ -345,7 +377,7 @@ describe("a gate with an install key", () => {
 
   it("reports STILEBASE_DOMAIN, not the request's host, and refuses one that isn't a bare domain", async () => {
     await gate({ domain: "Shop.Example.com" }).check(at("10.0.0.5:8080"));
-    expect(stilebase.to(ENROLL)[0]!.body!.host).toBe("shop.example.com");
+    expect(stilebase.to(ENROLL)[0]!.body).toMatchObject({ host: "shop.example.com", source: "domain" });
     gate({ domain: "https://example.com" });
     expect(errors).toContain("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead");
   });
