@@ -78,9 +78,11 @@ function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGat
   }
   let path = "/";
   let scheme = "https";
+  let host: string | null = null;
   try {
     const url = new URL(request.url);
     path = url.pathname + url.search;
+    host = url.host;
     scheme = url.protocol.replace(":", "");
   } catch {
     // a URL that doesn't parse: the root, over https
@@ -89,6 +91,7 @@ function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGat
     method: request.method,
     path,
     scheme,
+    host,
     headers: [...request.headers],
     ip: normalizeIp(ip),
     httpProtocol: cf?.httpProtocol ?? null,

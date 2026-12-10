@@ -26,6 +26,8 @@ export interface GateRequest {
   scheme: string;
   /** Every header as received, in order (names in any case). */
   headers: Array<[string, string]>;
+  /** The host the request came to (Fetch-API runtimes: the URL's); otherwise the Host header is read. Install keys only. */
+  host?: string | null;
   /** The visitor's address, as far as it can be trusted (see the ipHeader option). */
   ip?: string | null;
   /** What the edge knows (Cloudflare's request.cf): "HTTP/1.1", "HTTP/2"…, and the network's AS number. */

@@ -20,6 +20,7 @@ import {
   rememberMaterial,
   skipped,
 } from "./protocol.js";
+import { bareDomain, failedRetrySeconds, newNonce, normalizeHost, parseInstallKey, proofAnswer, readEnrollAnswer } from "./install.js";
 import { base64Bytes, parseSiteKey, sha256Hex, signedHeaders } from "./signing.js";
 import { PACKAGE, VERSION } from "./version.js";
 
@@ -32,6 +33,10 @@ const MAX_CAPTURES_WAITING = 20;
 const UNKNOWN_RETRY_SECONDS = 5;
 const EMPTY = new Uint8Array();
 const MAX_ASKING = 1000;
+// Install keys (SPEC.md section 11).
+const ENROLL_EVERY_MS = 10_000; // at most one enroll call this often
+const MAX_HOSTS = 8; // hosts kept while the key has no primary, least recently seen out
+const REFUSED_EVERY_MS = 30_000; // a refused site key enrolls again at most this often
 const COLLECT_HEADER = "stilebase-collect"; // AgentView's signed collector (SPEC.md section 4)
 // A decision cut off by its budget isn't aborted: it runs on, at most this long, so the connection it was opening is
 // there for the next request (aborting it would make every call after an idle spell start, and lose, a new handshake).
@@ -41,8 +46,10 @@ const started = Date.now() - (globalThis.performance?.now() ?? 0);
 const monotonic = () => (globalThis.performance ? started + globalThis.performance.now() : Date.now());
 
 export interface GateOptions {
-  /** The site key from your gateway page. Default: the STILEBASE_KEY environment variable. */
+  /** The site key (sbk_…) or install key (sbi_…) from Stilebase. Default: the STILEBASE_KEY environment variable. */
   key?: string;
+  /** With an install key: the site's domain, reported instead of each request's host. Default: STILEBASE_DOMAIN. */
+  domain?: string;
   /** Stilebase's API. Default: STILEBASE_API_URL, else https://stilebase.com. */
   apiUrl?: string;
   /** Every request passes and nothing is asked. Default: STILEBASE_DISABLED=1. */
@@ -78,6 +85,8 @@ export type SettleDecision = { action: "send"; responseHeaders: Record<string, s
 /** A held decision's request, as `settle` needs it again. */
 export interface Ticket {
   readonly body: Record<string, unknown>;
+  /** The site it was decided for (an install key's primary may change before it settles). */
+  readonly site?: { gatewayId: string; secret: string };
 }
 
 /** The copy `capture` sends: what the site answered, as it went out. */
@@ -111,8 +120,19 @@ export function createGate(options: GateOptions = {}, adapter = "core"): Gate {
 
 const PASS: GateDecision = { action: "pass", responseHeaders: {}, capture: null };
 
+type Site = { gatewayId: string; secret: string };
+
 class SiteGate implements Gate {
-  private readonly site: { gatewayId: string; secret: string } | null;
+  private site: Site | null; // a site key's, or an install key's primary's once Stilebase names it
+  private readonly install: { keyId: string; secret: string } | null;
+  private readonly domain: string | null;
+  private primaryHost: string | null = null;
+  private primaryAskAt = 0; // when to enroll the primary's host again
+  private refusedAt = 0; // the last time a call with the site key was refused (401)
+  private readonly hosts = new Map<string, number>(); // reported host -> when to ask about it again, least recent first
+  private enrollAt = 0; // the last enroll call started
+  private enrolling: Promise<void> | null = null;
+  private firstEnroll: { done: Promise<void>; at: number } | null = null;
   private readonly api: string;
   private readonly client: string;
   private readonly fetch: typeof fetch;
@@ -141,6 +161,9 @@ class SiteGate implements Gate {
   ) {
     const key = options.key ?? env("STILEBASE_KEY") ?? "";
     this.site = parseSiteKey(key);
+    this.install = this.site ? null : parseInstallKey(key);
+    const domain = options.domain ?? env("STILEBASE_DOMAIN") ?? "";
+    this.domain = this.install && domain.trim() ? bareDomain(domain) : null;
     this.api = (options.apiUrl || env("STILEBASE_API_URL") || DEFAULT_API_URL).replace(/\/+$/, "");
     this.client = `${PACKAGE}/${VERSION} gate/${adapter}`;
     this.disabled = options.disabled ?? switchedOff(env("STILEBASE_DISABLED"));
@@ -150,8 +173,11 @@ class SiteGate implements Gate {
     this.fetch = (input, init) => given(input, { ...init, redirect: "manual" });
     this.now = options.now ?? monotonic;
     this.wall = options.now ?? Date.now;
-    if (!this.site && !this.disabled) {
-      this.report(new Error(key ? "STILEBASE_KEY isn't a site key (sbk_…): every request passes" : "STILEBASE_KEY isn't set: every request passes"));
+    if (!this.site && !this.install && !this.disabled) {
+      this.report(new Error(key ? "STILEBASE_KEY isn't a site key (sbk_…) or an install key (sbi_…): every request passes" : "STILEBASE_KEY isn't set: every request passes"));
+    }
+    if (this.install && domain.trim() && !this.domain && !this.disabled) {
+      this.report(new Error("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead"));
     }
   }
 
@@ -166,8 +192,24 @@ class SiteGate implements Gate {
   }
 
   private async decide(request: GateRequest, paying: boolean, waitUntil?: WaitUntil): Promise<GateDecision> {
-    if (this.disabled || !this.site) return PASS;
-    const settings = await this.loadedSettings(waitUntil);
+    if (this.disabled) return PASS;
+    let host: string | null = null;
+    let wait = SETTINGS_TIMEOUT_MS + 500;
+    if (this.install) {
+      host = this.reportedHost(request);
+      const proof = await proofAnswer(this.install.secret, host, request.method, request.path);
+      if (proof !== null) return respond(200, { "content-type": "text/plain; charset=utf-8" }, proof);
+      this.enroll(host, waitUntil);
+      // A cold start waits for its first enroll call and then the settings, within SETTINGS_TIMEOUT_MS in all.
+      const first = this.firstEnroll;
+      const left = () => Math.max(0, SETTINGS_TIMEOUT_MS - (this.now() - first!.at));
+      if (first && !this.site && left() > 0) {
+        await withinBudget(first.done, left());
+        wait = left();
+      }
+    }
+    if (!this.site) return PASS;
+    const settings = await this.loadedSettings(waitUntil, wait);
     if (!settings || !settings.enabled) return PASS;
     if (!paying && skipped(request.path, settings.skip_paths)) return PASS;
     // The breaker: open, everyone passes (payments 503); half open, one request asks and the rest wait it out.
@@ -178,7 +220,7 @@ class SiteGate implements Gate {
       probe = this.probeUntil = this.now() + (paying ? settings.settle_timeout_ms : settings.timeout_ms) + 1000;
     }
     try {
-      return await this.decided(request, settings, paying, probe, waitUntil);
+      return await this.decided(request, settings, paying, probe, host, waitUntil);
     } finally {
       if (probe && this.probeUntil === probe) this.probeUntil = 0;
     }
@@ -190,9 +232,11 @@ class SiteGate implements Gate {
     settings: GateSettings,
     paying: boolean,
     probe: number,
+    host: string | null,
     waitUntil?: WaitUntil,
   ): Promise<GateDecision> {
     const site = this.site!;
+    const bodyOf = () => withHost(decideBody(request, settings, this.assumeHttps), host);
 
     const key = await sha256Hex(rememberMaterial(request, settings.remember_by));
     // Requests alike share one decision while it's in flight: GETs and HEADs only, keyed with the method too. Never
@@ -219,8 +263,8 @@ class SiteGate implements Gate {
       answer = await withinBudget(inFlight.answer, budget);
       if (answer.kind === "pass") answer = { ...answer, capture: null, rememberSeconds: null }; // only the asker remembers or captures
     } else {
-      body = decideBody(request, settings, this.assumeHttps);
-      const asked = this.ask(`/v1/gate/sites/${site.gatewayId}/decide`, body, Math.max(budget, KEEP_CONNECTING_MS));
+      body = bodyOf();
+      const asked = this.ask(site, `/v1/gate/sites/${site.gatewayId}/decide`, body, Math.max(budget, KEEP_CONNECTING_MS));
       if (shared) {
         // Entries a runtime left behind (cancelled leaders) are swept once there are many.
         if (this.asking.size > MAX_ASKING) for (const [k, e] of this.asking) if (this.now() - e.since > budget) this.asking.delete(k);
@@ -250,7 +294,7 @@ class SiteGate implements Gate {
         return respond(answer.status, answer.headers, answer.body);
       case "settle_after": {
         const maxBytes = Math.min(answer.maxBytes, settings.settle_after.max_bytes);
-        return { action: "hold", maxBytes, responseHeaders: answer.responseHeaders, capture: answer.capture, ticket: { body: body ?? decideBody(request, settings, this.assumeHttps) } };
+        return { action: "hold", maxBytes, responseHeaders: answer.responseHeaders, capture: answer.capture, ticket: { body: body ?? bodyOf(), site } };
       }
       case "unknown_payment":
         return unknownPayment(answer.retryAfter);
@@ -261,10 +305,11 @@ class SiteGate implements Gate {
 
   async settle(ticket: Ticket, delivery: { status: number; body: Uint8Array }): Promise<SettleDecision> {
     try {
-      if (!this.site) return unknownPayment(UNKNOWN_RETRY_SECONDS);
+      const site = ticket.site ?? this.site;
+      if (!site) return unknownPayment(UNKNOWN_RETRY_SECONDS);
       const settings = this.settings ?? defaultSettings(); // dropped meanwhile: the payment is still settled
       const payload = { ...ticket.body, delivery: { status: delivery.status, size: delivery.body.byteLength, sha256: await sha256Hex(delivery.body) } };
-      const answer = await this.ask(`/v1/gate/sites/${this.site.gatewayId}/settle`, payload, settings.settle_timeout_ms);
+      const answer = await this.ask(site, `/v1/gate/sites/${site.gatewayId}/settle`, payload, settings.settle_timeout_ms);
       // A settle_after in a settle answer is ignored: it's a pass.
       if (answer.kind === "pass" || answer.kind === "settle_after") return { action: "send", responseHeaders: answer.responseHeaders };
       if (answer.kind === "respond") return respond(answer.status, answer.headers, answer.body);
@@ -281,7 +326,7 @@ class SiteGate implements Gate {
 
   capture(capture: Capture, answer: CapturedAnswer, waitUntil?: WaitUntil): void {
     try {
-      if (!this.site || this.captureQueue.length >= MAX_CAPTURES_WAITING) return;
+      if (!this.site || this.captureQueue.length >= MAX_CAPTURES_WAITING) return; // the site it goes to: the current one
       const site = this.site;
       const send = async () => {
         const payload = {
@@ -293,7 +338,7 @@ class SiteGate implements Gate {
           truncated: answer.truncated,
           ttfb_ms: Math.round(answer.ttfbMs),
         };
-        const response = await this.post(`/v1/gate/sites/${site.gatewayId}/captures`, payload, CAPTURE_TIMEOUT_MS);
+        const response = await this.post(site.secret, `/v1/gate/sites/${site.gatewayId}/captures`, payload, CAPTURE_TIMEOUT_MS);
         discard(response);
       };
       this.captureQueue.push(send);
@@ -321,10 +366,11 @@ class SiteGate implements Gate {
   }
 
   /** A signed call whose answer is read as SPEC.md section 6 says; any failure is "unusable". */
-  private async ask(path: string, payload: Record<string, unknown>, budgetMs: number): Promise<Answer> {
+  private async ask(site: Site, path: string, payload: Record<string, unknown>, budgetMs: number): Promise<Answer> {
     try {
-      const response = await this.post(path, payload, budgetMs);
+      const response = await this.post(site.secret, path, payload, budgetMs);
       if (response.status !== 200) {
+        if (response.status === 401) this.refused(site);
         discard(response);
         return { kind: "unusable" };
       }
@@ -353,12 +399,12 @@ class SiteGate implements Gate {
   }
 
   /** The settings: fetched on the first request, then in the background every refresh_seconds (SPEC.md section 3). */
-  private async loadedSettings(waitUntil?: WaitUntil): Promise<GateSettings | null> {
+  private async loadedSettings(waitUntil?: WaitUntil, waitMs = SETTINGS_TIMEOUT_MS + 500): Promise<GateSettings | null> {
     // A load past its own timeout never ends (a runtime cancelled the request that started it): start another.
     const fresh = !this.settingsLoading || this.now() - this.settingsLoadingAt > SETTINGS_TIMEOUT_MS + 500;
     if (!this.settingsAt) {
       if (fresh) this.background(this.startSettings(), waitUntil);
-      await withinBudget(this.settingsLoading!, SETTINGS_TIMEOUT_MS + 500);
+      if (waitMs > 0) await withinBudget(this.settingsLoading!, waitMs);
       return this.settings;
     }
     const every = this.settings ? Math.max(this.settings.refresh_seconds * 1000, MIN_REFRESH_MS) : RETRY_WITHOUT_SETTINGS_MS;
@@ -383,6 +429,7 @@ class SiteGate implements Gate {
       const headers = { ...(await signedHeaders(site.secret, "GET", path, EMPTY, this.wall())), "Stilebase-Client": this.client };
       const answer = await this.fetch(this.api + path, { headers, signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS) });
       if (answer.status !== 200) discard(answer);
+      if (answer.status === 401) this.refused(site);
       if (answer.status === 404) {
         if (!applies()) return;
         this.settings = null; // the gateway was removed: everyone passes
@@ -405,13 +452,100 @@ class SiteGate implements Gate {
     }
   }
 
+  /** The host this gate reports for a request (SPEC.md section 11): STILEBASE_DOMAIN, else the request's, normalized. */
+  private reportedHost(request: GateRequest): string {
+    if (this.domain) return this.domain;
+    const given = request.host ?? request.headers.find(([name]) => name.toLowerCase() === "host")?.[1] ?? "";
+    return normalizeHost(given);
+  }
+
+  /** Reports a host when one is due (SPEC.md section 11): one call at a time, at most every ENROLL_EVERY_MS. */
+  private enroll(host: string, waitUntil?: WaitUntil): void {
+    const now = this.now();
+    if (host && !this.site) {
+      const next = this.hosts.get(host) ?? 0;
+      this.hosts.delete(host);
+      this.hosts.set(host, next);
+      while (this.hosts.size > MAX_HOSTS) this.hosts.delete(this.hosts.keys().next().value!);
+    }
+    if (this.enrolling && now - this.enrollAt < SETTINGS_TIMEOUT_MS + 500) return;
+    if (this.enrollAt && now - this.enrollAt < ENROLL_EVERY_MS) return;
+    let target: string | null = null;
+    if (this.site) {
+      if (this.primaryHost && now >= this.primaryAskAt) target = this.primaryHost;
+    } else {
+      for (const [known, next] of [...this.hosts].reverse()) {
+        if (next <= now) {
+          target = known;
+          break;
+        }
+      }
+    }
+    if (target === null) return;
+    this.enrollAt = now;
+    const call: Promise<void> = this.enrollCall(target).finally(() => {
+      if (this.enrolling === call) this.enrolling = null;
+    });
+    this.enrolling = call;
+    this.firstEnroll ??= { done: call, at: now };
+    this.background(call, waitUntil);
+  }
+
+  private async enrollCall(host: string): Promise<void> {
+    const install = this.install!;
+    let askAgain: number;
+    try {
+      const path = `/v1/gate/keys/${install.keyId}/enroll`;
+      const response = await this.post(install.secret, path, { host, nonce: newNonce() }, SETTINGS_TIMEOUT_MS);
+      if (response.status !== 200) {
+        discard(response);
+        askAgain = failedRetrySeconds(response.status, response.headers.get("retry-after"));
+        this.report(new Error(`Stilebase answered the install key's enroll call ${response.status}`));
+      } else {
+        const answer = readEnrollAnswer(await response.json());
+        askAgain = answer.askAgainSeconds;
+        if (answer.primary) this.adopt(answer.primary);
+      }
+    } catch (error) {
+      askAgain = failedRetrySeconds(0, null);
+      this.report(error);
+    }
+    const at = this.now() + askAgain * 1000;
+    if (this.hosts.has(host)) this.hosts.set(host, at);
+    if (this.site && (host === this.primaryHost || this.primaryAskAt <= this.now())) this.primaryAskAt = at;
+  }
+
+  /** Decides with the primary Stilebase named; another gateway starts afresh (settings, remembered, breaker). */
+  private adopt(primary: { host: string; gatewayId: string; secret: string }): void {
+    if (this.site?.gatewayId !== primary.gatewayId) {
+      this.settings = null;
+      this.settingsAt = 0;
+      this.settingsLoading = null;
+      this.settingsApplied = this.settingsStarted; // a load for the old gateway never applies
+      this.remembered.clear();
+      this.asking.clear();
+      this.failures = 0;
+      this.openUntil = 0;
+      this.probeUntil = 0;
+    }
+    this.site = { gatewayId: primary.gatewayId, secret: primary.secret };
+    this.primaryHost = primary.host;
+  }
+
+  /** A call with the install key's site key was refused (rotated): enroll again soon, at most every 30 seconds. */
+  private refused(site: Site): void {
+    if (!this.install || this.site !== site || this.now() - this.refusedAt < REFUSED_EVERY_MS) return;
+    this.refusedAt = this.now();
+    this.primaryAskAt = 0;
+  }
+
   /** A signed POST to Stilebase. */
-  private async post(path: string, payload: unknown, timeoutMs: number): Promise<Response> {
+  private async post(secret: string, path: string, payload: unknown, timeoutMs: number): Promise<Response> {
     const body = new TextEncoder().encode(JSON.stringify(payload));
     const headers = {
       "content-type": "application/json",
       "Stilebase-Client": this.client,
-      ...(await signedHeaders(this.site!.secret, "POST", path, body, this.wall())),
+      ...(await signedHeaders(secret, "POST", path, body, this.wall())),
     };
     return this.fetch(this.api + path, { method: "POST", body, headers, signal: AbortSignal.timeout(timeoutMs) });
   }
@@ -437,6 +571,12 @@ class SiteGate implements Gate {
       // a failing error handler mustn't break the site either
     }
   }
+}
+
+/** The decide body with the reported host (install keys only, SPEC.md section 11). */
+function withHost(body: Record<string, unknown>, host: string | null): Record<string, unknown> {
+  if (host) body.request = { ...(body.request as Record<string, unknown>), host };
+  return body;
 }
 
 /** Stilebase's respond, as SPEC.md section 10 sends it. */

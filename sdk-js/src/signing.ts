@@ -22,7 +22,8 @@ function hmacKey(secret: string): Promise<CryptoKey> {
   return key;
 }
 
-async function hmacHex(secret: string, message: string): Promise<string> {
+/** Lowercase hex HMAC-SHA256 of a string's UTF-8, keyed with the whole secret. */
+export async function hmacHex(secret: string, message: string): Promise<string> {
   return hex(await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(message)));
 }
 
