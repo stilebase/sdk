@@ -87,6 +87,12 @@ also lists `0.0.0-stage`, a placeholder npm created when the package was set up 
 staged publishing"); it isn't `latest`; deprecate it (`npm deprecate @stilebase/sdk@0.0.0-stage "placeholder"`).
 If npm ever holds a workflow publish for approval, approve it there after checking it came from a tag's run.
 
+npm's trusted publisher can expire. 0.3.0's first two npm runs failed with `E404 Not Found` on the publish, although
+provenance was signed: the configuration showed "Status: Expired" (deleted and created again), and the run right after
+it still failed, most likely before npm used the new one. Before pushing an `sdk-js-v*` tag, check on npmjs.com
+(`@stilebase/sdk` → Settings → Trusted Publisher) that it's active. The publish step logs verbosely: a refused
+exchange shows as `npm verbose oidc` lines, a working one as `POST 201 …/oidc/token/exchange/…`.
+
 PyPI: the first `sdk-py-v0.2.1` run failed (`invalid-publisher`: no publisher matched). After the publisher
 (`stilebase`, `sdk`, `release.yml`, no environment) was fixed, the failed run was deleted and the tag pushed again on
 `e329e45` (its `sdk-python/` and `conformance/` the same as the tagged `c0f5662`); that run created the project.
