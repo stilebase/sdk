@@ -5,11 +5,9 @@ What's known and not yet done, each with why it waits. Review findings that aren
 
 ## Before releasing 0.3.0
 
-- **Stilebase's production API serves 0.3's calls.** The enroll call (`POST /v1/gate/keys/{id}/enroll` with `nonce`
-  and `source`) and `request.host` on `decide` and `settle`. Check by hand: an enroll call for a well-formed unknown
-  key gets Stilebase's own `401` (not a `404` for the route), and a `decide` with `request.host` for an unknown site
-  gets the usual 404 "No Stilebase gateway for this site". A gate whose enroll calls fail lets everyone through. (The
-  automated check below isn't built yet.)
+Nothing open. Checked December 11, 2026: Stilebase's production API serves 0.3's calls. An enroll call for an unknown
+key gets `401`, one without `nonce` or with an unknown `source` gets `422`, and a `decide` with `request.host` for an
+unknown site gets 404 "No Stilebase gateway for this site".
 
 ## Released 0.2.1 (the thin gate; 0.2.0 was never released)
 
