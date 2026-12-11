@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0
+
+Install keys (SPEC.md section 11). `STILEBASE_KEY` can hold an account's install key (`sbi_…`) instead of a site key:
+one value for every site of the account. The gate reports the host it serves to Stilebase
+(`/v1/gate/keys/{id}/enroll`), answers Stilebase's check of that host itself (`/.well-known/stilebase-verify.txt`,
+never passed to your site), and then decides with the site key Stilebase hands back. Until it has one, every request
+passes.
+
+- New option `domain` / `STILEBASE_DOMAIN`: the site's domain. Without it the gate reports the request's host, and
+  Stilebase asks you before adding a first site found that way (**Add it?** in the dashboard): a visitor chooses the
+  `Host` header. With it, the domain is added once its check passes. Each enroll call says which it was (`source`).
+- One enroll call at a time, at most every 10 seconds. Up to 8 hosts are kept, and the one seen most is reported
+  first, so made-up `Host` values don't crowd out your own.
+- A failed enroll call, or a `200` it can't read, holds every enroll call of the key for its `Retry-After` (else a
+  minute; an hour after a `401`).
+- A site key refused (`401`: rotated) or gone (`404`: archived) is enrolled again at once. If Stilebase then names no
+  site, the gate leaves the one it held and every request passes until there is one.
+- A process's first request waits for the first enroll call and the site's settings within the 3-second budget.
+- With an install key, `decide` and `settle` carry the reported host (`request.host`).
+
+Site keys (`sbk_…`) work as in 0.2.1.
+
+`GateOptions.domain` comes last, so options passed by position keep 0.2's order.
+
 ## 0.2.1
 
 A request carrying `Stilebase-Collect` (AgentView's collector) never shares an in-flight decision, either way:

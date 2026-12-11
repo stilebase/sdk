@@ -3,6 +3,14 @@
 What's known and not yet done, each with why it waits. Review findings that aren't blocking
 (`.claude/rules/development-workflow.md`) go here.
 
+## Before releasing 0.3.0
+
+- **Stilebase's production API serves 0.3's calls.** The enroll call (`POST /v1/gate/keys/{id}/enroll` with `nonce`
+  and `source`) and `request.host` on `decide` and `settle`. Check by hand: an enroll call for a well-formed unknown
+  key gets Stilebase's own `401` (not a `404` for the route), and a `decide` with `request.host` for an unknown site
+  gets the usual 404 "No Stilebase gateway for this site". A gate whose enroll calls fail lets everyone through. (The
+  automated check below isn't built yet.)
+
 ## Released 0.2.1 (the thin gate; 0.2.0 was never released)
 
 `@stilebase/sdk@0.2.1` is on npm (November 23, 2026, published by hand: CLAUDE.md, "Releases"); `stilebase-sdk` 0.2.1
