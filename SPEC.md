@@ -317,8 +317,8 @@ each call (`request.host`, below), which records it.
 
 **With `STILEBASE_DOMAIN`, the gate serves that domain's own site instead:** it ignores `primary` and decides with
 `gateway_id`/`site_key` once an answer for its domain is `ready`; until then every request passes. So two servers
-sharing one install key, each with its own domain, each decide with their own site. Several sites behind one gate
-come later (0.3.x).
+sharing one install key, each with its own domain, each decide with their own site. One gate serving several sites
+lists them in `STILEBASE_DOMAINS` (below).
 
 - **No primary yet:** every request passes. The gate reports the hosts it sees: one enroll call at a time, at most one
   every 10 seconds, each host asked again no sooner than its `retry_seconds`. It counts how often it sees each host and
@@ -346,6 +346,43 @@ come later (0.3.x).
 - **The first request** of a process waits for one enroll call and the primary's settings, within the 3 seconds of
   section 3 in all; past them it passes, and the calls go on in the background (on Workers, through `waitUntil`).
 - Nothing is written to disk: a new process enrolls again.
+
+### Several sites: `STILEBASE_DOMAINS` (0.3.1)
+
+One gate in front of several sites (an agency's server, one app answering several domains) lists them:
+`STILEBASE_DOMAINS=a.com,b.com` (the option `domains`: a string, or a list of strings). A request to a listed domain
+is decided with **that domain's own site**, never another's: the sites may belong to different clients, whose prices,
+blocks and payments must never apply to each other's visitors.
+
+- **The list** (conformance `install_hosts.domains_setting`): entries separated by commas and/or whitespace, each a
+  bare domain as `STILEBASE_DOMAIN` is (lowercased); an entry that isn't one is ignored with a warning, and so is
+  everything past the 50th. Each domain once. `STILEBASE_DOMAIN`, when set, is listed too (first). With a site key the
+  list is ignored.
+- **A request's listed domain** (conformance `install_hosts.listed`): its host normalized as above, when it's listed,
+  else its `www.` twin when that's listed (`www.a.com` for `a.com`, `a.com` for `www.a.com`); none otherwise. For such
+  a request the reported host (`request.host`, the proof) is the listed domain. Any other request is decided as
+  before: with `STILEBASE_DOMAIN`'s own site when it's set, else with the primary.
+- **Enrolling:** every enroll call carries the list (`"domains": ["a.com", "b.com"]`), and every answer carries
+  `sites`: `[{"host", "gateway_id", "site_key"}]`, each a site of the key that a listed domain (or its twin) names and
+  that is live (conformance `enroll_answers`, `sites`). From each readable answer the gate takes, for each listed
+  domain, the entry whose `host` is that domain, else its twin; an entry that isn't an object with those three strings,
+  or whose `site_key` isn't one for its `gateway_id`, is skipped. A `ready` answer for a listed domain gives it that
+  site too. So one call teaches a new process every site it serves.
+- **A listed domain without a site** (not proved yet, archived, paused): its requests pass. The gate enrolls it with
+  `"source": "domain"` (the owner named it) when it's due: listed domains without a site first (in the list's order,
+  the request's own first), then those with one, then the hosts of section 11 above; still one call at a time, at
+  most one every 10 seconds. A domain is asked again no sooner than the `retry_seconds` of its own last call, and one
+  holding a site also no sooner than that of the last call made while it was due (that answer named its site too).
+- **Refusals** are followed per site as for the primary: a call with a listed domain's site key refused with `401`
+  or answered `404` enrolls that domain again as soon as the key may, once for each site key held; when the answer to
+  that refusal doesn't name the domain's site, the gate leaves it (its requests pass until a later answer names one).
+  A later answer that doesn't name it changes nothing.
+- **Kept per gateway:** settings, remembered passes, decisions in flight and the breaker. A pass remembered on one
+  site never serves another, one site's failures never open another's breaker, and a held payment settles with the
+  site that decided it. Domains (and the primary) that name the same gateway share them. A gateway no domain names any
+  more is forgotten.
+- **The first request** for a listed domain waits for the first enroll call and that site's settings, within the 3
+  seconds of section 3 in all, as above.
 
 ### The proof
 
