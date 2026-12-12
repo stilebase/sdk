@@ -137,14 +137,17 @@ class AsyncGate(Engine):
         if len(body) > hold.max_bytes or not holdable(status):
             return not_payable()
         try:
-            settings = self.settings_of(hold.site) or Settings()  # dropped meanwhile: the payment is still settled
-            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
+            site = self.hold_site(hold)
+            if site is None:
+                return unknown_payment()
+            settings = self.settings_of(site) or Settings()  # dropped meanwhile: the payment is still settled
+            url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, site)
             request = self.http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             answer = await asyncio.wait_for(request, settings.settle_timeout)
             if answer.status_code in (401, 404):
-                self.refused(hold.site)
+                self.refused(site)
             elif answer.status_code == 200:
-                self.accepted(hold.site)
+                self.accepted(site)
             return self.settled(answer.status_code, json_body(answer.content))
         except Exception as error:
             self.report(error)

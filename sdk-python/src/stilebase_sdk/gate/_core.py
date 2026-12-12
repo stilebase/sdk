@@ -655,7 +655,8 @@ class Engine:
         chosen, ignored = parse_domains(given) if self.install else ([], 0)
         names, dropped = parse_domains([self.domain, *chosen]) if self.domain else (chosen, 0)
         ignored += dropped  # STILEBASE_DOMAIN first can push the 50th out
-        self.sent_domains: list[str] | None = names if chosen else None  # what enroll calls carry
+        # what enroll calls carry; set at all (even to nothing usable): several sites, the primary never taken
+        self.sent_domains: list[str] | None = names if chosen or ignored else None
         for name in names:
             self.listed[name] = Slot(name)
         if site:
@@ -816,6 +817,9 @@ class Engine:
     def _target(self, holder: Slot, now: float) -> str | None:
         """Listed domains without a site (the request's own first), then those with one, then the primary's host or,
         while there's no primary, a due host seen most often (the most recently seen of those)."""
+        for s in self.listed.values():
+            if s.unanswered and s.ask_at <= now:  # a refused site first
+                return s.host
         if holder is not self.primary and holder.site is None and holder.ask_at <= now:
             return holder.host
         for want_site in (False, True):
@@ -869,7 +873,9 @@ class Engine:
                             named = site_for(answer.sites, s.host)
                             if named is None and s is own and answer.own is not None:
                                 named = Primary(s.host, answer.own.gateway_id, answer.own.secret, answer.own.site_key)
-                        answers = not failed and unanswered and s.refusals == refusals
+                        # A listed domain's refusal is answered by its own call only: another's `sites` may not name
+                        # it (its site came through its twin's `ready`).
+                        answers = not failed and unanswered and s.refusals == refusals and (s is self.primary or s is own)
                         if named is not None:
                             self.adopt(named, s)
                         elif answers and s.site is not None:
@@ -1034,7 +1040,14 @@ class Engine:
     def capture_site(self, order: Capture) -> tuple[str, str] | None:
         """The site that asked for a capture; one the gate didn't hand out: the default site's."""
         with self._site_lock:
-            return self._capture_sites.pop(order.token, None) or self.site
+            found = self._capture_sites.pop(order.token, None)
+            # never with several sites: the default may be another client's
+            return found or (None if self.sent_domains is not None else self.site)
+
+    def hold_site(self, hold: Hold) -> tuple[str, str] | None:
+        """The site a hold settles with: the one that decided it; one without (made by hand): the default site's, never
+        with several sites."""
+        return hold.site or (None if self.sent_domains is not None else self.site)
 
     def settings_of(self, site: tuple[str, str] | None) -> Settings | None:
         """The settings kept for a site's gateway, if any (a hold settled after its site was left: none)."""

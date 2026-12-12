@@ -238,7 +238,8 @@ class SiteGate implements Gate {
     const combined = this.domain ? parseDomains([this.domain, ...chosen.domains]) : chosen;
     const listed = combined.domains;
     const ignored = chosen.ignored + (this.domain ? combined.ignored : 0); // STILEBASE_DOMAIN first can push the 50th out
-    if (chosen.domains.length) this.sentDomains = listed;
+    // Set at all (even to nothing usable): several sites, so the primary, maybe another client's, is never taken.
+    if (chosen.domains.length || chosen.ignored) this.sentDomains = listed;
     for (const name of listed) {
       this.names.push(name);
       this.listed.set(name, slot(name));
@@ -418,7 +419,8 @@ class SiteGate implements Gate {
   async settle(ticket: Ticket, delivery: { status: number; body: Uint8Array }): Promise<SettleDecision> {
     try {
       // A ticket the gate didn't hand out (copied by an adapter): the default site's, as capture does.
-      const fallback = this.fallback().site;
+      // Never with several sites: the default may be another client's.
+      const fallback = this.sentDomains ? null : this.fallback().site;
       const lane = fallback ? this.lanes.get(fallback.gatewayId) : undefined;
       const held = this.ticketSites.get(ticket) ?? (lane ? { lane, site: lane.site } : undefined);
       if (!held) return unknownPayment(UNKNOWN_RETRY_SECONDS);
@@ -442,8 +444,9 @@ class SiteGate implements Gate {
 
   capture(capture: Capture, answer: CapturedAnswer, waitUntil?: WaitUntil): void {
     try {
-      // The gateway that asked for it, with its key now; a capture the gate didn't hand out: the default site's.
-      const fallback = this.fallback().site;
+      // The gateway that asked for it, with its key now; a capture the gate didn't hand out: the default site's (never
+      // with several sites: it may be another client's).
+      const fallback = this.sentDomains ? null : this.fallback().site;
       const lane = this.captureLanes.get(capture) ?? (fallback ? this.lanes.get(fallback.gatewayId) : undefined);
       if (!lane || this.captureQueue.length >= MAX_CAPTURES_WAITING) return;
       const site = lane.site;
@@ -605,6 +608,7 @@ class SiteGate implements Gate {
    * primary's host or, while there's no primary, the host seen most. */
   private enrollTarget(holder: Slot, now: number): string | null {
     const due = (s: Slot) => s.askAt <= now;
+    for (const s of this.listed.values()) if (s.unanswered && due(s)) return s.host; // a refused site first
     if (holder !== this.primary && !holder.site && due(holder)) return holder.host;
     for (const s of this.listed.values()) if (!s.site && due(s)) return s.host;
     for (const s of this.listed.values()) if (s.site && due(s)) return s.host;
@@ -641,7 +645,9 @@ class SiteGate implements Gate {
             s === this.primary
               ? answer.primary
               : (siteFor(answer.sites, s.host!) ?? (s === own && answer.own ? { host: s.host!, ...answer.own } : null));
-          const answers = !failed && then.unanswered && s.refusals === then.refusals;
+          // A listed domain's refusal is answered by its own call only: another's `sites` may not name it (its site
+          // came through its twin's `ready`).
+          const answers = !failed && then.unanswered && s.refusals === then.refusals && (s === this.primary || s === own);
           if (named) this.adopt(s, named);
           // The answer to a refusal names no site (its gateway archived, say): leave the one held. Only that answer: a
           // later one naming none (a domain re-verifying) changes nothing.

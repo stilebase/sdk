@@ -32,7 +32,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
         key: options.key ?? fromEnv(rest[0], "STILEBASE_KEY"),
         apiUrl: options.apiUrl ?? fromEnv(rest[0], "STILEBASE_API_URL"),
         domain: options.domain ?? fromEnv(rest[0], "STILEBASE_DOMAIN"),
-        domains: options.domains ?? fromEnv(rest[0], "STILEBASE_DOMAINS"),
+        domains: options.domains ?? domainsFromEnv(rest[0]),
         disabled: options.disabled ?? (switchedOff(fromEnv(rest[0], "STILEBASE_DISABLED")) ? true : undefined),
       },
       "fetch",
@@ -190,6 +190,14 @@ function toResponse(decision: { status: number; headers: Record<string, string>;
   } catch {
     return new Response(null, { status: 502, headers: { "cache-control": "no-store" } });
   }
+}
+
+/** STILEBASE_DOMAINS from a Worker's env: a string, or a JSON var's list (its strings; anything else, an entry the
+ * gate ignores with a warning). */
+function domainsFromEnv(env: unknown): string | string[] | undefined {
+  const value = (env as Record<string, unknown> | undefined)?.STILEBASE_DOMAINS;
+  if (Array.isArray(value)) return value.map((entry) => (typeof entry === "string" ? entry : "\u0000"));
+  return typeof value === "string" ? value : undefined;
 }
 
 function fromEnv(env: unknown, name: string): string | undefined {

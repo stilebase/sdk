@@ -356,7 +356,8 @@ blocks and payments must never apply to each other's visitors.
 
 - **The list** (conformance `install_hosts.domains_setting`): entries separated by commas and/or whitespace, each a
   bare domain as `STILEBASE_DOMAIN` is (lowercased); an entry that isn't one is ignored with a warning, and so is
-  everything past the 50th. Each domain once. `STILEBASE_DOMAIN`, when set, is listed too (first). With a site key the
+  everything past the 50th. Each domain once. A value with any entry at all, even none usable, sets this mode: the
+  primary is never taken. `STILEBASE_DOMAIN`, when set, is listed too (first). With a site key the
   list is ignored.
 - **A request's listed domain** (conformance `install_hosts.listed`): its host normalized as above, when it's listed,
   else its `www.` twin when that's listed (`www.a.com` for `a.com`, `a.com` for `www.a.com`); none otherwise. For such
@@ -378,12 +379,13 @@ blocks and payments must never apply to each other's visitors.
   most one every 10 seconds. A domain is asked again no sooner than the `retry_seconds` of its own last call, and one
   holding a site also no sooner than that of the last call made while it was due (that answer named its site too).
 - **Refusals** are followed per site as for the primary: a call with a listed domain's site key refused with `401`
-  or answered `404` enrolls that domain again as soon as the key may, once for each site key held; when the answer to
-  that refusal doesn't name the domain's site, the gate leaves it (its requests pass until a later answer names one).
-  A later answer that doesn't name it changes nothing.
+  or answered `404` enrolls that domain again as soon as the key may (before any other host), once for each site key
+  held; when the answer to that domain's own call doesn't name its site, the gate leaves it, and its requests pass
+  until a later answer names one. Another domain's answer never leaves it (its `sites` may not name a site this domain
+  got through its twin), and nor does a later answer that doesn't name it.
 - **Kept per gateway:** settings, remembered passes, decisions in flight and the breaker. A pass remembered on one
   site never serves another, one site's failures never open another's breaker, and a held payment settles with the
-  site that decided it. Domains (and the primary) that name the same gateway share them. A gateway no domain names any
+  site that decided it: a hold or capture the gate can't trace to its site is never sent to another (a hold: 503). Domains (and the primary) that name the same gateway share them. A gateway no domain names any
   more is forgotten.
 - **The visitor's `Host` picks among the listed sites.** A visitor can send any listed domain's `Host`, so list only
   domains that serve their own pages: domains serving the same pages make one site (its hosts), not several, or a

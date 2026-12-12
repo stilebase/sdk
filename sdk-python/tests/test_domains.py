@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from stilebase_sdk.gate import GateOptions, Pass, Respond, SyncGate
+from stilebase_sdk.gate import GateOptions, Hold, Pass, Respond, SyncGate
 from stilebase_sdk.gate._core import Capture
 from stilebase_sdk.gate._install import Primary, listed_domain, parse_domains, read_enroll_answer, site_for
 from tests.fake_stilebase import (
@@ -223,3 +223,50 @@ def test_follows_a_new_refusal_after_leaving_a_gateway_and_coming_back() -> None
 
 def test_a_capture_never_carries_the_site_key() -> None:
     assert [f.name for f in dataclasses.fields(Capture)] == ["token", "max_bytes"]
+
+
+@KINDS
+async def test_never_takes_the_primary_when_no_entry_of_the_list_is_usable(kind: str) -> None:
+    stilebase = two_sites({"status": "ready", "gateway_id": GATEWAY_ID, "site_key": KEY, "primary": SITE_A})
+    h = Harness(kind, stilebase, domains="https://a.com https://b.com")
+    assert await h.check(at("b.com", "/", GPTBOT)) == Pass()
+    await h.settled()
+    assert not stilebase.to("decide")
+
+
+@KINDS
+async def test_keeps_a_site_got_through_its_twin_when_another_domains_answer_doesnt_name_it(kind: str) -> None:
+    www_b = {"host": "www.b.com", "gateway_id": B, "site_key": KEY_B}
+
+    def enroll(body: dict[str, Any]) -> tuple[int, Any]:
+        if body["host"] == "b.com":
+            return 200, {"status": "ready", "retry_seconds": 3600, "gateway_id": B, "site_key": KEY_B, "sites": [www_b]}
+        return 200, {"status": "verifying", "retry_seconds": 30, "sites": [www_b]}
+
+    stilebase = two_sites({})
+    stilebase.enroll = enroll
+    h = Harness(kind, stilebase, domains="a.com,b.com")
+    decision = await h.check(at("b.com", "/", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402
+    stilebase.other_decide[B] = (401, {"error": "Invalid site signature"})  # B's key rotated
+    h.clock.at += 1
+    await h.check(at("b.com", "/1", GPTBOT))
+    await h.settled()
+    stilebase.other_decide[B] = (200, REQUIRED_402)
+    h.clock.at += 10
+    await h.check(at("a.com", "/", GPTBOT))  # a.com has no site: due, but the refused b.com goes first
+    await h.settled()
+    assert [e["host"] for e in h.enrolled()] == ["b.com", "b.com"]
+    decision = await h.check(at("b.com", "/2", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402  # still B
+
+
+@KINDS
+async def test_never_settles_a_hold_it_cant_trace_with_another_site(kind: str) -> None:
+    stilebase = two_sites({"status": "verifying", "primary": SITE_A, "sites": [SITE_A, SITE_B]})
+    h = Harness(kind, stilebase, domain="a.com", domains="b.com")
+    await h.check(at("a.com"))
+    await h.settled()
+    decision = await h.settle(Hold({"request": {}}, 1000))
+    assert isinstance(decision, Respond) and decision.status == 503
+    assert not stilebase.to("settle")

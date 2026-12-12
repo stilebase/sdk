@@ -253,6 +253,12 @@ describe("fetch", () => {
     expect(stilebase.to(DECIDE)[0]!.body).toMatchObject({ client_ip: "198.51.100.9", edge: { asn: 16509, http_protocol: "HTTP/2" } });
   });
 
+  it("reads STILEBASE_DOMAINS from the Worker's env as a list var too", async () => {
+    const wrapped = withGate(handler, { apiUrl: API, fetch: stilebase.fetch, onError: () => undefined });
+    await wrapped(new Request("https://b.example.org/", { headers: BROWSER }), { STILEBASE_KEY: INSTALL_KEY, STILEBASE_DOMAINS: ["a.example.org", "b.example.org"] }, {});
+    expect(stilebase.to(ENROLL)[0]!.body).toMatchObject({ host: "b.example.org", domains: ["a.example.org", "b.example.org"] });
+  });
+
   it("reads STILEBASE_DOMAINS from the Worker's env", async () => {
     const wrapped = withGate(handler, { apiUrl: API, fetch: stilebase.fetch, onError: () => undefined });
     await wrapped(new Request("https://b.example.org/", { headers: BROWSER }), { STILEBASE_KEY: INSTALL_KEY, STILEBASE_DOMAINS: "a.example.org,b.example.org" }, {});

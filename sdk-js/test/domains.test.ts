@@ -238,3 +238,48 @@ describe("a gate with STILEBASE_DOMAINS (review)", () => {
     expect(settled.action).toBe("send");
   });
 });
+
+describe("a gate with STILEBASE_DOMAINS (review 2)", () => {
+  const WWW_B = { host: "www.b.com", gateway_id: B, site_key: KEY_B };
+
+  it("never takes the primary when no entry of the list is usable", async () => {
+    enrollWith({ status: "ready", gateway_id: GATEWAY_ID, site_key: KEY, primary: SITE_A });
+    const g = gate({ domains: "https://a.com https://b.com" });
+    expect(await g.check(at("b.com", "/", GPTBOT))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
+    await tick();
+    expect(stilebase.to(DECIDE)).toHaveLength(0);
+    expect(errors.some((e) => e.startsWith("STILEBASE_DOMAINS: 2 entries ignored"))).toBe(true);
+  });
+
+  it("keeps a site got through its twin when another domain's answer doesn't name it", async () => {
+    stilebase.enroll = (body) => ({
+      status: 200,
+      body:
+        body.host === "b.com"
+          ? { status: "ready", retry_seconds: 3600, gateway_id: B, site_key: KEY_B, sites: [WWW_B] }
+          : { status: "verifying", retry_seconds: 30, sites: [WWW_B] },
+    });
+    const g = gate({ domains: "a.com,b.com" });
+    expect(await g.check(at("b.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 }); // B, by its ready
+    decideB = () => ({ status: 401 }); // B's key rotated
+    now += 1_000;
+    await g.check(at("b.com", "/1", GPTBOT));
+    await tick();
+    decideB = () => ({ status: 200, body: PAYMENT_REQUIRED });
+    now += 10_000;
+    await g.check(at("a.com", "/", GPTBOT)); // a.com has no site: due, but the refused b.com goes first
+    await tick();
+    expect(stilebase.to(ENROLL).map((c) => c.body!.host)).toEqual(["b.com", "b.com"]);
+    expect(await g.check(at("b.com", "/2", GPTBOT))).toMatchObject({ action: "respond", status: 402 }); // still B
+  });
+
+  it("never settles a ticket it can't trace with another site", async () => {
+    enrollWith({ status: "verifying", primary: SITE_A, sites: [SITE_A, SITE_B] });
+    decideB = () => ({ status: 200, body: { action: "pass", settle_after: { max_bytes: 1000 } } });
+    const g = gate({ domain: "a.com", domains: "b.com" });
+    const decision = await g.check(at("b.com", "/paid", PAID));
+    if (decision.action !== "hold") throw new Error("not held");
+    expect(await g.settle({ ...decision.ticket }, { status: 200, body: new Uint8Array() })).toMatchObject({ action: "respond", status: 503 });
+    expect(stilebase.to("/v1/gate/sites/" + GATEWAY_ID + "/settle")).toHaveLength(0);
+  });
+});
