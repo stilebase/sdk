@@ -299,3 +299,34 @@ def test_never_makes_a_host_it_doesnt_list_wait_for_a_cold_start() -> None:
     assert gate.check(at("health.internal")) == Pass()
     assert time.monotonic() - started < 0.5
     gate.close()
+
+
+@KINDS
+async def test_enrolls_a_refused_twin_again_soon_though_its_siblings_call_came_first(kind: str) -> None:
+    site = {"gateway_id": GATEWAY_ID, "site_key": KEY}
+
+    def enroll(body: dict[str, Any]) -> tuple[int, Any]:
+        primary = {"host": body["host"], **site}
+        return 200, {"status": "ready", "retry_seconds": 3600, **site, "sites": [{"host": "a.com", **site}], "primary": primary}
+
+    stilebase = two_sites({})
+    stilebase.enroll = enroll
+    h = Harness(kind, stilebase, domains="a.com,www.a.com")
+    await h.check(at("a.com", "/", GPTBOT))
+    h.clock.at += 10
+    await h.check(at("www.a.com", "/", GPTBOT))  # its own call: A, by its ready
+    await h.settled()
+    stilebase.decide = (404, {"error": "Unknown site"})  # A archived
+    site = {"gateway_id": B, "site_key": KEY_B}
+    h.clock.at += 1
+    await h.check(at("a.com", "/1", GPTBOT))  # refuses both
+    await h.settled()
+    h.clock.at += 10
+    await h.check(at("a.com", "/2", GPTBOT))  # a.com's own call: B
+    await h.settled()
+    h.clock.at += 10
+    await h.check(at("www.a.com", "/3", GPTBOT))  # www.a.com still due
+    await h.settled()
+    assert [e["host"] for e in h.enrolled()] == ["a.com", "www.a.com", "a.com", "www.a.com"]
+    decision = await h.check(at("www.a.com", "/4", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402  # with B

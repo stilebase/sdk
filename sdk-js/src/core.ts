@@ -673,8 +673,10 @@ class SiteGate implements Gate {
     for (const [s, then] of before) {
       // A refusal followed while this call was out (a key rotated meanwhile, say) wins over its retry: asked again.
       if (s.refusals !== then.refusals) continue;
-      // Its own call; or, holding a site and due, any call (its answer named every listed site, and the primary).
-      if (s === own || (s.site && s.askAt <= this.now()) || (s === this.primary && s.site && host === s.host)) s.askAt = at;
+      // Its own call; or, holding a site and due, any call (its answer named every listed site, and the primary); never
+      // a refused one's: only its own call answers its refusal, so it stays due.
+      const named = s.site && !s.unanswered && s.askAt <= this.now();
+      if (s === own || named || (s === this.primary && s.site && host === s.host)) s.askAt = at;
     }
   }
 

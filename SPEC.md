@@ -377,7 +377,8 @@ blocks and payments must never apply to each other's visitors.
   `"source": "domain"` (the owner named it) when it's due: listed domains without a site first (in the list's order,
   the request's own first, a refused one before any), then those with one; no other host is ever reported; still one
   call at a time, at most one every 10 seconds. A domain is asked again no sooner than the `retry_seconds` of its own last call, and one
-  holding a site also no sooner than that of the last call made while it was due (that answer named its site too).
+  holding a site also no sooner than that of the last call made while it was due (that answer named its site too),
+  unless it was refused: a refused domain stays due until its own call answers.
 - **Refusals** are followed per site as for the primary: a call with a listed domain's site key refused with `401`
   or answered `404` enrolls that domain again as soon as the key may (before any other host), once for each site key
   held; when the answer to that domain's own call doesn't name its site, the gate leaves it, and its requests pass

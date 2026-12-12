@@ -307,3 +307,31 @@ describe("a gate with STILEBASE_DOMAINS (review 3)", () => {
     release();
   });
 });
+
+describe("a gate with STILEBASE_DOMAINS (review 4)", () => {
+  it("enrolls a refused twin again soon, though its sibling's call came first", async () => {
+    let site = { gateway_id: GATEWAY_ID, site_key: KEY };
+    stilebase.enroll = (body) => ({
+      status: 200,
+      body: { status: "ready", retry_seconds: 3600, ...site, sites: [{ host: "a.com", ...site }], primary: { host: body.host, ...site } },
+    });
+    const g = gate({ domains: "a.com,www.a.com" });
+    await g.check(at("a.com", "/", GPTBOT));
+    now += 10_000;
+    await g.check(at("www.a.com", "/", GPTBOT)); // its own call: G, by its ready
+    await tick();
+    stilebase.decide = () => ({ status: 404, body: { error: "Unknown site" } }); // G archived
+    site = { gateway_id: B, site_key: KEY_B };
+    now += 1_000;
+    await g.check(at("a.com", "/1", GPTBOT)); // refuses both
+    await tick();
+    now += 10_000;
+    await g.check(at("a.com", "/2", GPTBOT)); // a.com's own call: B
+    await tick();
+    now += 10_000;
+    await g.check(at("www.a.com", "/3", GPTBOT)); // www.a.com still due
+    await tick();
+    expect(stilebase.to(ENROLL).map((c) => c.body!.host)).toEqual(["a.com", "www.a.com", "a.com", "www.a.com"]);
+    expect(await g.check(at("www.a.com", "/4", GPTBOT))).toMatchObject({ action: "respond", status: 402 }); // with B
+  });
+});

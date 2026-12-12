@@ -905,9 +905,10 @@ class Engine:
                     if s.refusals != refusals:
                         continue
                     # Its own call; or, holding a site and due, any call (its answer named every listed site, and the
-                    # primary).
+                    # primary); never a refused one's: only its own call answers its refusal, so it stays due.
                     mine = s is self.primary and s.site is not None and host == s.host
-                    if s is own or (s.site is not None and s.ask_at <= now) or mine:
+                    due_named = s.site is not None and not s.unanswered and s.ask_at <= now
+                    if s is own or due_named or mine:
                         s.ask_at = at
         finally:
             with self._enroll_lock:
