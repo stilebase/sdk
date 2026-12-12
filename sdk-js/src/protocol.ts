@@ -273,19 +273,24 @@ export interface Network {
 const OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
 const IPV4 = new RegExp(`^${OCTET}(?:\\.${OCTET}){3}$`);
 
+/** The longest an address can be written (ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255). */
+const MAX_ADDRESS = 45;
+const ULA = 0x7en; // fc00::/7, IPv6's private addresses: their top 7 bits
+
 /** An address as a number (IPv4-mapped IPv6 as IPv4), or null when it isn't one. */
 export function parseIp(text: string | null | undefined): { v6: boolean; value: bigint } | null {
   const ip = normalizeIp(text);
-  if (!ip) return null;
+  if (!ip || ip.length > MAX_ADDRESS) return null; // a visitor's long text never reaches a pattern
   if (IPV4.test(ip)) return { v6: false, value: ip.split(".").reduce((a, p) => (a << 8n) | BigInt(p), 0n) };
   if (!ip.includes(":") || !/^[0-9a-f:.]+$/i.test(ip)) return null;
   let groupsText = ip;
-  const tail = /^(.*:)([^:]*\.[^:]*)$/.exec(ip);
-  if (tail) {
+  const colon = ip.lastIndexOf(":");
+  const tail = ip.slice(colon + 1);
+  if (tail.includes(".")) {
     // an IPv4 tail (64:ff9b::1.2.3.4) is the last two groups
-    if (!IPV4.test(tail[2]!)) return null;
-    const v4 = tail[2]!.split(".").reduce((a, p) => (a << 8n) | BigInt(p), 0n);
-    groupsText = `${tail[1]}${(v4 >> 16n).toString(16)}:${(v4 & 0xffffn).toString(16)}`;
+    if (!IPV4.test(tail)) return null;
+    const v4 = tail.split(".").reduce((a, p) => (a << 8n) | BigInt(p), 0n);
+    groupsText = `${ip.slice(0, colon + 1)}${(v4 >> 16n).toString(16)}:${(v4 & 0xffffn).toString(16)}`;
   }
   const halves = groupsText.split("::");
   if (halves.length > 2) return null;
@@ -304,7 +309,7 @@ export function parseIp(text: string | null | undefined): { v6: boolean; value: 
 }
 
 /** Trusted proxies from a list (an array, or a string of entries separated by commas or spaces); entries that aren't
- * an address or a range, or wider than /8, are left out. */
+ * an address or a range, or too wide (IPv4 wider than /8, IPv6 than /32 or, private, /8), are left out. */
 export function parseNetworks(given: string | readonly string[] | null | undefined): Network[] {
   const entries = typeof given === "string" ? given.split(/[\s,]+/) : (given ?? []);
   const networks: Network[] = [];
@@ -318,8 +323,11 @@ export function parseNetworks(given: string | readonly string[] | null | undefin
     // an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
     const mapped = !ip.v6 && address!.includes(":");
     const bits = length === undefined ? width : Number(length) - (mapped ? 96 : 0);
-    if (bits < 8 || bits > width) continue; // wider than /8 (0.0.0.0/0) would trust what the visitor writes
+    if (bits > width) continue;
     const shift = BigInt(width - bits);
+    // Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
+    const floor = !ip.v6 ? 8 : bits >= 7 && ip.value >> 121n === ULA ? 8 : 32;
+    if (bits < floor) continue;
     networks.push({ v6: ip.v6, base: (ip.value >> shift) << shift, bits });
   }
   return networks;

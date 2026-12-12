@@ -111,8 +111,9 @@ visitor's (`--proxy-headers`, `ProxyFix`), or name the header your proxy sets wi
 `X-Forwarded-For`, its last entry, or the last that isn't one of your `trusted_proxies`: a load balancer and nginx
 both in front; `CloudFront-Viewer-Address` without its port). Never a header the visitor can set. Under WSGI (Flask,
 Django on WSGI) a server that keeps header names with underscores (uWSGI, gunicorn before 22) puts a visitor's
-`X_Forwarded_For` under the same name as `X-Forwarded-For`: there, have your front proxy drop such names, or use
-`ProxyFix` and leave `ip_header` unset.
+`X_Forwarded_For` under the same name as `X-Forwarded-For`, and so does any WSGI middleware that reads it (`ProxyFix`
+included): there, have your front proxy drop header names with underscores, or use a server that refuses them
+(gunicorn 22 and later).
 
 ## Undo
 

@@ -98,7 +98,8 @@ with `", "` in order (a proxy such as HAProxy adds its own line after the visito
 - **A list** such as `X-Forwarded-For`: the entries are walked **from the right**, skipping those inside the owner's
   **trusted proxies** (the option `trustedProxies`, else `STILEBASE_TRUSTED_PROXIES`: addresses and ranges such as
   `10.0.0.0/8` or `fd00::/8`, in a list or one string separated by commas or spaces; an entry that isn't one, or a
-  range wider than `/8`, such as `0.0.0.0/0`, is left out). Only the owner's **own** proxies' addresses belong there, never a cloud's or a CDN's shared ranges:
+  range too wide (IPv4 wider than `/8`, such as `0.0.0.0/0`; IPv6 wider than `/32`, or than `/8` inside the private
+  `fc00::/7`), is left out). Only the owner's **own** proxies' addresses belong there, never a cloud's or a CDN's shared ranges:
   anyone with an address inside them could put any address before theirs. The first entry that isn't trusted is the visitor's (the ones before it are the visitor's to write);
   the leftmost when every one is. Without trusted proxies that's the **last** entry, the one the owner's proxy added.
   So a load balancer and nginx before the app both count as the owner's. IPv4-mapped entries and ranges are IPv4
@@ -108,8 +109,9 @@ with `", "` in order (a proxy such as HAProxy adds its own line after the visito
   `:<digits>`, and `[ip]:port` is accepted. A value without a port, or with a comma (two lines), gives no address.
   Trusted proxies don't apply.
 - **Under WSGI** the header is read from the environ, where a server that keeps header names with underscores puts a
-  visitor's `X_Forwarded_For` into the same key as `X-Forwarded-For`: there the owner's front proxy must drop such
-  names, or the address comes from `REMOTE_ADDR` (made the visitor's by the owner's own proxy middleware).
+  visitor's `X_Forwarded_For` into the same key as `X-Forwarded-For`. Any proxy middleware reading the environ
+  (Werkzeug's `ProxyFix`) reads that same key. So there the owner's front proxy or the server must drop header names
+  with underscores (gunicorn 22 and later refuse them).
 - **An entry that isn't an address** (`unknown`, `203.0.113.07`: IPv4 octets have no leading zeros) gives no address,
   wherever the walk stopped. Any other header holds one address, read the same way.
 
@@ -474,7 +476,8 @@ on those alone (on CloudFront: failover on `502` and `504` only), **never on `50
   (`proxy_answers.not_payable`), so the agent doesn't retry the same failure. A paid request's whole time, from its
   arrival to its settled answer, has a limit, below the timeouts of every proxy in front.
 - **The site's own `502` and `504`** go out as `503`, with the site's status in `X-Stilebase-Upstream-Status`, so they
-  never send a request around the gate. Every other status of the site's passes unchanged.
+  never send a request around the gate. Every other status of the site's passes unchanged. So does Stilebase's
+  `respond` (section 6), except a `502` or `504`, which goes out as `503` the same way.
 
 `proxy_answers.statuses` lists each case. Also, for a gate that is a proxy:
 

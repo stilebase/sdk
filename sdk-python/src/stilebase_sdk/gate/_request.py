@@ -67,12 +67,14 @@ def normalize_ip(ip: str | None) -> str | None:
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 _IPV4 = re.compile(r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}")
 _IPV6 = re.compile(r"[0-9a-fA-F:.]+")
+_MAX_ADDRESS = 45  # the longest an address can be written (ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255)
+_ULA = ipaddress.IPv6Network("fc00::/7")  # IPv6's private addresses
 
 
 def parse_ip(text: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     """An address (IPv4-mapped IPv6 as IPv4), or None when it isn't one (conformance header_addresses)."""
     ip = normalize_ip(text)
-    if ip is None:
+    if ip is None or len(ip) > _MAX_ADDRESS:  # a visitor's long text never reaches a pattern
         return None
     if _IPV4.fullmatch(ip):
         return ipaddress.IPv4Address(ip)
@@ -89,7 +91,8 @@ def parse_ip(text: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address 
 
 def parse_networks(given: str | Sequence[str] | None) -> tuple[Network, ...]:
     """Trusted proxies from a list (a sequence, or a string of entries separated by commas or spaces); entries that
-    aren't an address or a range ("10.0.0.0/8", "fd00::/8"), or are wider than /8, are left out."""
+    aren't an address or a range ("10.0.0.0/8", "fd00::/8"), or are too wide (IPv4 wider than /8, IPv6 than /32 or,
+    private, /8), are left out."""
     entries = re.split(r"[\s,]+", given) if isinstance(given, str) else list(given or ())
     networks: list[Network] = []
     for entry in entries:
@@ -102,9 +105,14 @@ def parse_networks(given: str | Sequence[str] | None) -> tuple[Network, ...]:
         # an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
         mapped = ip.version == 4 and ":" in address
         bits = int(rest[0]) - (96 if mapped else 0) if rest else ip.max_prefixlen
-        if not 8 <= bits <= ip.max_prefixlen:
-            continue  # wider than /8 (0.0.0.0/0) would trust what the visitor writes
-        networks.append(ipaddress.ip_network(f"{ip}/{bits}", strict=False))
+        if not 0 <= bits <= ip.max_prefixlen:
+            continue
+        network = ipaddress.ip_network(f"{ip}/{bits}", strict=False)
+        # Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
+        private = isinstance(network, ipaddress.IPv6Network) and bits >= 7 and ip in _ULA
+        if bits < (8 if ip.version == 4 or private else 32):
+            continue
+        networks.append(network)
     return tuple(networks)
 
 

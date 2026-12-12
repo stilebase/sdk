@@ -231,6 +231,37 @@
         "address": "10.0.0.5"
       },
       {
+        "why": "a public IPv6 range wider than /32 is left out; a private one (inside fc00::/7) may be as wide as /8",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 2600:1f18:abcd::7, fd00::1"
+        ],
+        "trusted_proxies": [
+          "2600::/8",
+          "fd00::/8"
+        ],
+        "address": "2600:1f18:abcd::7"
+      },
+      {
+        "why": "an IPv6 range of /32 is accepted",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 2001:db8::7"
+        ],
+        "trusted_proxies": [
+          "2001:db8::/32"
+        ],
+        "address": "20.15.240.70"
+      },
+      {
+        "why": "text longer than any address isn't one",
+        "header": "x-forwarded-for",
+        "lines": [
+          "a:............................................................:"
+        ],
+        "address": null
+      },
+      {
         "why": "an IPv6 address with an IPv4 tail",
         "header": "x-forwarded-for",
         "lines": [
@@ -2082,7 +2113,7 @@
     }
   ],
   "proxy_answers": {
-    "about": "Only for a gate that is a proxy in front of a whole site (SPEC.md section 12): its own answers where an in-app gate's differ (answers_sent). An in-app gate (the SDKs) doesn't check these. `answer` names one of the answers here, `unknown_payment` (answers_sent.gate_answers), or `site` (the site's own answer, its status given). `never_own`: statuses the gate never answers of its own (a site's own 500 passes unchanged; its 502 and 504 go out as 503).",
+    "about": "Only for a gate that is a proxy in front of a whole site (SPEC.md section 12): its own answers where an in-app gate's differ (answers_sent). An in-app gate (the SDKs) doesn't check these. `answer` names one of the answers here, `unknown_payment` (answers_sent.gate_answers), `site` (the site's own answer, its status given) or `respond` (Stilebase's, its status given). `never_own`: statuses the gate never answers of its own (a site's own 500 passes unchanged; its 502 and 504 go out as 503).",
     "unreachable": {
       "status": 502,
       "headers": {
@@ -2211,6 +2242,17 @@
         "site_status": 504,
         "headers": {
           "x-stilebase-upstream-status": "504"
+        }
+      },
+      {
+        "when": "Stilebase's respond with 502 or 504",
+        "payment": false,
+        "answer": "respond",
+        "status": 503,
+        "retry_after": null,
+        "respond_status": 502,
+        "headers": {
+          "x-stilebase-upstream-status": "502"
         }
       },
       {
