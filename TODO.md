@@ -3,6 +3,12 @@
 What's known and not yet done, each with why it waits. Review findings that aren't blocking
 (`.claude/rules/development-workflow.md`) go here.
 
+## Before releasing 0.3.1
+
+- **Check that Stilebase's production API answers `sites`** for an enroll call carrying `domains` (a key with two
+  proven sites, both listed: each comes back with its `site_key`). Stilebase's code has it since 0.3.0's server side;
+  not yet checked against production with a real key. *Waits:* the releaser, with an install key of a test account.
+
 ## Before releasing 0.3.0
 
 Nothing open. Checked December 11, 2026: Stilebase's production API serves 0.3's calls. An enroll call for an unknown
@@ -32,10 +38,6 @@ agents in flight, end to end against the API (never sharing a decision, never a 
 case, which Stilebase only asks for from AgentView's continuous mode; until then no gate captures.
 
 ## Both SDKs
-
-- **Several sites per gate with an install key** (0.3.x). 0.3 serves one primary site per gate: a gate that serves
-  more domains (`STILEBASE_DOMAINS`) would enroll each and pick the site key by the request's host. *Waits:* deferred
-  when 0.3 was planned (December 10, 2026); one site per gate covers the first installs.
 
 - **Releases: check that Stilebase serves the version's calls** (priority: medium). A gate whose calls fail lets
   everyone through, so a version published before Stilebase's production API (`https://stilebase.com`, the SDKs'

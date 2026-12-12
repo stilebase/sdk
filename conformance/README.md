@@ -9,7 +9,7 @@ The cases every gate must agree on, whatever language it's written in:
 
 | File | What it is | Checked by |
 | --- | --- | --- |
-| `vectors.json` | Call signing, site keys, address normalization, remember keys, skipped paths, the decide body a gate sends, and what it does with each answer; install keys (SPEC.md section 11): the key, the reported host, the proof's challenge and answer, and what the gate does with each enroll answer | Each SDK's conformance tests, and Stilebase's own |
+| `vectors.json` | Call signing, site keys, address normalization, remember keys, skipped paths, the decide body a gate sends, and what it does with each answer; install keys (SPEC.md section 11): the key, the reported host, the proof's challenge and answer, and what the gate does with each enroll answer; `STILEBASE_DOMAINS` (0.3.1): the list, a host's listed domain, and the sites an enroll answer names | Each SDK's conformance tests, and Stilebase's own |
 | `settings.example.json` | The settings a gate fetches (`GET /v1/gate/sites/{id}/settings`, [SPEC.md](../SPEC.md)), as Stilebase sends them | Each SDK's tests serve it from a fake Stilebase. Stilebase's tests fail when it no longer matches what Stilebase sends |
 
 Every key and secret here is made up, for a gateway that doesn't exist. None of them works against Stilebase.

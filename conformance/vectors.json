@@ -1330,6 +1330,184 @@
         "",
         "example.com/path"
       ]
+    },
+    "domains_setting": [
+      {
+        "value": "a.com,b.com",
+        "domains": [
+          "a.com",
+          "b.com"
+        ],
+        "ignored": 0
+      },
+      {
+        "value": " A.com ,  shop.b.com\nc.co.uk ",
+        "domains": [
+          "a.com",
+          "shop.b.com",
+          "c.co.uk"
+        ],
+        "ignored": 0
+      },
+      {
+        "value": [
+          "a.com",
+          "B.com"
+        ],
+        "domains": [
+          "a.com",
+          "b.com"
+        ],
+        "ignored": 0
+      },
+      {
+        "value": "a.com a.com,A.COM",
+        "domains": [
+          "a.com"
+        ],
+        "ignored": 0
+      },
+      {
+        "value": "a.com,https://b.com,c.com:443,,d.com",
+        "domains": [
+          "a.com",
+          "d.com"
+        ],
+        "ignored": 2
+      },
+      {
+        "value": "",
+        "domains": [],
+        "ignored": 0
+      },
+      {
+        "value": ",, ,",
+        "domains": [],
+        "ignored": 0
+      },
+      {
+        "value": "s0.com,s1.com,s2.com,s3.com,s4.com,s5.com,s6.com,s7.com,s8.com,s9.com,s10.com,s11.com,s12.com,s13.com,s14.com,s15.com,s16.com,s17.com,s18.com,s19.com,s20.com,s21.com,s22.com,s23.com,s24.com,s25.com,s26.com,s27.com,s28.com,s29.com,s30.com,s31.com,s32.com,s33.com,s34.com,s35.com,s36.com,s37.com,s38.com,s39.com,s40.com,s41.com,s42.com,s43.com,s44.com,s45.com,s46.com,s47.com,s48.com,s49.com,s50.com,s51.com,s52.com,s53.com,s54.com",
+        "domains": [
+          "s0.com",
+          "s1.com",
+          "s2.com",
+          "s3.com",
+          "s4.com",
+          "s5.com",
+          "s6.com",
+          "s7.com",
+          "s8.com",
+          "s9.com",
+          "s10.com",
+          "s11.com",
+          "s12.com",
+          "s13.com",
+          "s14.com",
+          "s15.com",
+          "s16.com",
+          "s17.com",
+          "s18.com",
+          "s19.com",
+          "s20.com",
+          "s21.com",
+          "s22.com",
+          "s23.com",
+          "s24.com",
+          "s25.com",
+          "s26.com",
+          "s27.com",
+          "s28.com",
+          "s29.com",
+          "s30.com",
+          "s31.com",
+          "s32.com",
+          "s33.com",
+          "s34.com",
+          "s35.com",
+          "s36.com",
+          "s37.com",
+          "s38.com",
+          "s39.com",
+          "s40.com",
+          "s41.com",
+          "s42.com",
+          "s43.com",
+          "s44.com",
+          "s45.com",
+          "s46.com",
+          "s47.com",
+          "s48.com",
+          "s49.com"
+        ],
+        "ignored": 5
+      }
+    ],
+    "listed": {
+      "domains": [
+        "a.com",
+        "www.b.com",
+        "shop.c.com",
+        "d.com",
+        "www.d.com"
+      ],
+      "cases": [
+        {
+          "host": "a.com",
+          "listed": "a.com"
+        },
+        {
+          "host": "A.COM.:443",
+          "listed": "a.com"
+        },
+        {
+          "host": "www.a.com",
+          "listed": "a.com"
+        },
+        {
+          "host": "b.com",
+          "listed": "www.b.com"
+        },
+        {
+          "host": "www.b.com",
+          "listed": "www.b.com"
+        },
+        {
+          "host": "shop.c.com",
+          "listed": "shop.c.com"
+        },
+        {
+          "host": "www.shop.c.com",
+          "listed": "shop.c.com"
+        },
+        {
+          "host": "c.com",
+          "listed": null
+        },
+        {
+          "host": "d.com",
+          "listed": "d.com"
+        },
+        {
+          "host": "www.d.com",
+          "listed": "www.d.com"
+        },
+        {
+          "host": "a.com:8080",
+          "listed": "a.com"
+        },
+        {
+          "host": "www.b.com.:",
+          "listed": "www.b.com"
+        },
+        {
+          "host": "evil-a.com",
+          "listed": null
+        },
+        {
+          "host": "",
+          "listed": null
+        }
+      ]
     }
   },
   "challenges": {
@@ -1467,6 +1645,134 @@
       "answer": { "status": "waiting", "retry_seconds": 1e300 },
       "site_key": null,
       "ask_again_seconds": 86400
+    }
+  ],
+  "enroll_sites": [
+    {
+      "why": "each listed domain takes its own entry; an unlisted entry is ignored",
+      "domains": [
+        "a.com",
+        "b.com"
+      ],
+      "answer": {
+        "status": "verifying",
+        "retry_seconds": 30,
+        "sites": [
+          {
+            "host": "a.com",
+            "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+            "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+          },
+          {
+            "host": "b.com",
+            "gateway_id": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11",
+            "site_key": "sbk_c9f0f895fb984b919f7a3d0e6b2a4c11_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+          },
+          {
+            "host": "x.com",
+            "gateway_id": "45c48cce-2e2d-4fbd-8a1e-6b3c9d0f2e77",
+            "site_key": "sbk_45c48cce2e2d4fbd8a1e6b3c9d0f2e77_0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+          }
+        ]
+      },
+      "sites": {
+        "a.com": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+        "b.com": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11"
+      }
+    },
+    {
+      "why": "only the listed domain's own entry, never its twin's",
+      "domains": [
+        "a.com",
+        "www.b.com"
+      ],
+      "answer": {
+        "status": "verifying",
+        "retry_seconds": 30,
+        "sites": [
+          {
+            "host": "www.a.com",
+            "gateway_id": "45c48cce-2e2d-4fbd-8a1e-6b3c9d0f2e77",
+            "site_key": "sbk_45c48cce2e2d4fbd8a1e6b3c9d0f2e77_0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+          },
+          {
+            "host": "a.com",
+            "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+            "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+          },
+          {
+            "host": "b.com",
+            "gateway_id": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11",
+            "site_key": "sbk_c9f0f895fb984b919f7a3d0e6b2a4c11_a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+          }
+        ]
+      },
+      "sites": {
+        "a.com": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01"
+      }
+    },
+    {
+      "why": "unreadable entries are skipped, never a site",
+      "domains": [
+        "a.com",
+        "b.com",
+        "c.com"
+      ],
+      "answer": {
+        "status": "ready",
+        "retry_seconds": 3600,
+        "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+        "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b",
+        "sites": [
+          {
+            "host": "a.com",
+            "gateway_id": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11",
+            "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+          },
+          {
+            "host": "b.com",
+            "gateway_id": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11"
+          },
+          "c.com",
+          {
+            "host": "c.com",
+            "gateway_id": "45c48cce-2e2d-4fbd-8a1e-6b3c9d0f2e77",
+            "site_key": "sbk_nope"
+          }
+        ]
+      },
+      "sites": {}
+    },
+    {
+      "why": "sites that isn't a list names nothing",
+      "domains": [
+        "a.com"
+      ],
+      "answer": {
+        "status": "verifying",
+        "retry_seconds": 30,
+        "sites": {
+          "a.com": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+        }
+      },
+      "sites": {}
+    },
+    {
+      "why": "an unreadable answer names nothing, whatever its sites",
+      "domains": [
+        "a.com"
+      ],
+      "answer": {
+        "status": "bogus",
+        "sites": [
+          {
+            "host": "a.com",
+            "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+            "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_3eeb078b24345866e15397844ac08818b439ba8b9e71f66e18addd3555721c7b"
+          }
+        ]
+      },
+      "sites": {}
     }
   ]
 }

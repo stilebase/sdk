@@ -84,14 +84,20 @@ class FakeStilebase:
     enroll_headers: dict[str, str] = field(default_factory=dict)
     enroll_delay: float = 0.0
     site_secret: str = SECRET  # the site key's secret Stilebase accepts (changed: a rotated key)
+    # other gateways (STILEBASE_DOMAINS): gateway id -> its secret, and its own settings and decide answers
+    other_secrets: dict[str, str] = field(default_factory=dict)
+    other_settings: dict[str, Answer] = field(default_factory=dict)
+    other_decide: dict[str, Answer] = field(default_factory=dict)
     calls: list[Call] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.settings_answer == (200, None):
             self.settings_answer = (200, settings())
 
-    def to(self, name: str) -> list[Call]:
-        return [c for c in self.calls if c.path.endswith(f"/{name}")]
+    def to(self, name: str, gateway_id: str | None = None) -> list[Call]:
+        """The calls of one kind; with `gateway_id`, only that gateway's."""
+        within = f"/v1/gate/sites/{gateway_id}/" if gateway_id else ""
+        return [c for c in self.calls if c.path.endswith(f"/{name}") and within in c.path]
 
     def _answer(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -100,8 +106,15 @@ class FakeStilebase:
         timeout = dict(request.extensions.get("timeout", {}))
         self.calls.append(Call(request.method, request.url.path, request.headers, body, timeout))
         name = request.url.path.rsplit("/", 1)[-1]
-        if not _signed(request, INSTALL_SECRET if name == "enroll" else self.site_secret):
+        parts = request.url.path.split("/")
+        other = parts[4] if len(parts) > 5 and parts[4] in self.other_secrets else None
+        secret = INSTALL_SECRET if name == "enroll" else self.other_secrets[other] if other else self.site_secret
+        if not _signed(request, secret):
             return httpx.Response(401, json={"error": "Invalid site signature"})
+        if other and name == "settings" and other in self.other_settings:
+            return httpx.Response(self.other_settings[other][0], json=self.other_settings[other][1])
+        if other and name == "decide" and other in self.other_decide:
+            return httpx.Response(self.other_decide[other][0], json=self.other_decide[other][1])
         if name == "enroll":
             status, answer = self.enroll(body) if callable(self.enroll) else self.enroll
             return httpx.Response(status, json=answer, headers=self.enroll_headers)

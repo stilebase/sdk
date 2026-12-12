@@ -12,6 +12,7 @@ const STATUSES = new Set(["ready", "verifying", "failed", "ignored", "claimed", 
 export const MIN_RETRY_SECONDS = 30;
 export const UNREADABLE_RETRY_SECONDS = 60;
 export const MAX_RETRY_SECONDS = 86400; // a day: a later retry_seconds is read as a day
+export const MAX_DOMAINS = 50; // STILEBASE_DOMAINS: entries past these are ignored
 
 /** The key's id (with dashes) and secret in an install key (`sbi_<32 hex>_<64 hex>`), or null when it isn't one. */
 export function parseInstallKey(key: string): { keyId: string; secret: string } | null {
@@ -46,6 +47,37 @@ export function bareDomain(value: string): string | null {
   return labels.length >= 2 && labels.every((label) => DOMAIN_LABEL.test(label)) ? domain : null;
 }
 
+/** STILEBASE_DOMAINS: the listed bare domains (lowercased, each once, at most MAX_DOMAINS), from entries separated by
+ * commas and/or whitespace, and how many entries were ignored (not bare domains, or past the last). */
+export function parseDomains(value: string | readonly unknown[]): { domains: string[]; ignored: number } {
+  const entries = (typeof value === "string" ? [value] : [...value]).flatMap((v) => (typeof v === "string" ? v.split(/[\s,]+/) : [null]));
+  const domains: string[] = [];
+  let ignored = 0;
+  for (const entry of entries) {
+    if (entry === "") continue;
+    const domain = entry === null ? null : bareDomain(entry);
+    if (domain === null || (!domains.includes(domain) && domains.length >= MAX_DOMAINS)) ignored++;
+    else if (!domains.includes(domain)) domains.push(domain);
+  }
+  return { domains, ignored };
+}
+
+/** The www./bare twin: `www.a.com` for `a.com`, `a.com` for `www.a.com`. */
+export function twin(host: string): string {
+  return host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+}
+
+/** The listed domain a request's host is (SPEC.md section 11): the host normalized when listed, else its twin when
+ * that is; null otherwise. */
+export function listedDomain(host: string, domains: readonly string[]): string | null {
+  // Any port dropped: servers route `a.com:8443` as a.com, so it's a.com's request (listed domains have no port).
+  const normal = normalizeHost(host);
+  const name = normal.startsWith("[") ? normal : (normal.split(":")[0] ?? "").replace(/\.+$/, "");
+  if (!name) return null;
+  if (domains.includes(name)) return name;
+  return domains.includes(twin(name)) ? twin(name) : null;
+}
+
 /** The body of the proof's answer when `path` is a valid challenge for `host`; null otherwise (the request goes on). */
 export async function proofAnswer(secret: string, host: string, method: string, path: string): Promise<string | null> {
   const upper = method.toUpperCase();
@@ -68,9 +100,18 @@ export async function proofAnswer(secret: string, host: string, method: string, 
 
 /** The primary site an enroll answer names, the reported host's own site when it's `ready`, and when to ask again
  * about the host reported (SPEC.md section 11). */
+export interface EnrollSite {
+  host: string;
+  gatewayId: string;
+  secret: string;
+  siteKey: string;
+}
+
 export interface EnrollAnswer {
-  primary: { host: string; gatewayId: string; secret: string; siteKey: string } | null;
+  primary: EnrollSite | null;
   own: { gatewayId: string; secret: string; siteKey: string } | null;
+  /** the key's live sites for the domains the gate listed (STILEBASE_DOMAINS), readable entries only */
+  sites: EnrollSite[];
   askAgainSeconds: number;
   /** false: not a JSON object with a known `status`, a failed call (its wait holds every enroll call of the key) */
   readable: boolean;
@@ -78,14 +119,21 @@ export interface EnrollAnswer {
 
 export function readEnrollAnswer(document: unknown): EnrollAnswer {
   if (!isRecord(document) || typeof document.status !== "string" || !STATUSES.has(document.status)) {
-    return { primary: null, own: null, askAgainSeconds: UNREADABLE_RETRY_SECONDS, readable: false };
+    return { primary: null, own: null, sites: [], askAgainSeconds: UNREADABLE_RETRY_SECONDS, readable: false };
   }
   const retry = document.retry_seconds;
   const askAgainSeconds =
     typeof retry === "number" && Number.isFinite(retry)
       ? Math.min(MAX_RETRY_SECONDS, Math.max(MIN_RETRY_SECONDS, Math.ceil(retry)))
       : UNREADABLE_RETRY_SECONDS;
-  return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, askAgainSeconds, readable: true };
+  const sites = Array.isArray(document.sites) ? document.sites.map(primaryOf).filter((site) => site !== null) : [];
+  return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, sites, askAgainSeconds, readable: true };
+}
+
+/** A listed domain's site in an answer's `sites`: the entry for that very domain. A twin's entry is never taken: the
+ * domain may have a site of its own this key hasn't proved yet; its own enroll call says (`ready`). */
+export function siteFor(sites: readonly EnrollSite[], domain: string): EnrollSite | null {
+  return sites.find((site) => site.host === domain) ?? null;
 }
 
 function siteOf(value: Record<string, unknown>): EnrollAnswer["own"] {
@@ -95,7 +143,7 @@ function siteOf(value: Record<string, unknown>): EnrollAnswer["own"] {
   return { gatewayId: site.gatewayId, secret: site.secret, siteKey: value.site_key.trim() };
 }
 
-function primaryOf(value: unknown): EnrollAnswer["primary"] {
+function primaryOf(value: unknown): EnrollSite | null {
   if (!isRecord(value) || typeof value.host !== "string" || typeof value.site_key !== "string" || typeof value.gateway_id !== "string") return null;
   const site = parseSiteKey(value.site_key);
   if (!site || site.gatewayId !== value.gateway_id.toLowerCase()) return null;

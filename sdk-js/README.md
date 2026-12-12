@@ -24,7 +24,15 @@ decides with that site, exactly as with its site key. Until then everyone gets t
 `STILEBASE_DOMAIN=example.com` (or the option `domain`), on a public server, behind a proxy that doesn't pass the
 `Host` header, or when one key serves sites on several servers: the gate then serves that domain's own site, and
 Stilebase adds it once its check passes. Without it, the host the gate finds waits for your yes in the dashboard
-(**Add it?**). A gate serves one site in 0.3.
+(**Add it?**).
+
+**Several sites behind one gate (0.3.1):** list them, `STILEBASE_DOMAINS=a.com,b.com` (or the option `domains`). A
+request to a listed domain (or its `www.` twin) is decided with that domain's own site, never another's: one
+server can serve different clients' sites. A listed domain Stilebase hasn't added yet, or whose site is archived or
+paused, lets its visitors through. Each site keeps its own settings, remembered visitors and circuit breaker. A
+host you don't list lets its visitors through too, and isn't reported (add it to the list to have it decided), unless
+`STILEBASE_DOMAIN` is set: then it's decided with that domain's site. `STILEBASE_DOMAINS` needs an install key. List only domains that serve their own pages: a visitor can send any
+listed domain's `Host`.
 
 Node 20 or later, or any runtime with the Fetch API. The package has no dependencies.
 
@@ -100,6 +108,7 @@ body), and does what Stilebase says:
 gate({
   key: "sbk_…", // or an install key, sbi_…; default: STILEBASE_KEY
   domain: "example.com", // with an install key: the site's domain, reported instead of each request's host (default: STILEBASE_DOMAIN)
+  domains: "a.com,b.com", // with an install key: the sites this gate serves, each decided with its own (default: STILEBASE_DOMAINS)
   ipHeader: "cf-connecting-ip", // the visitor's address from a header your proxy or CDN sets
   assumeHttps: false, // send the scheme your app sees (default: https, as behind a TLS-terminating proxy)
   disabled: true, // pass everyone, ask nothing (default: STILEBASE_DISABLED=1)
