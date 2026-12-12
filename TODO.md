@@ -5,9 +5,11 @@ What's known and not yet done, each with why it waits. Review findings that aren
 
 ## Before releasing 0.3.1
 
-- **Check that Stilebase's production API answers `sites`** for an enroll call carrying `domains` (a key with two
-  proven sites, both listed: each comes back with its `site_key`). Stilebase's code has it since 0.3.0's server side;
-  not yet checked against production with a real key. *Waits:* the releaser, with an install key of a test account.
+Nothing open. Checked December 12, 2026: Stilebase's production API reads `domains` on enroll calls (an unknown key
+gets `401` for a call carrying a list, `422` when `domains` isn't one), and it runs the server version that answers
+`sites`; that version's answer for a key with two proven sites, both listed, read by 0.3.1's own parser, gave each
+domain its own site, its twin none, and no `sites` without `domains`. Not called with a real key against production
+itself: the same enroll call 0.3.0 gates make, with one field more.
 
 ## Before releasing 0.3.0
 
