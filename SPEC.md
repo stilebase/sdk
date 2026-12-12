@@ -89,9 +89,24 @@ them, and everyone passes until a fetch succeeds again.
 The gate **never trusts a header the visitor can set**: a spoofed address would make an agent look like someone else.
 It uses the address the framework gives (Express's `req.ip`, an ASGI server's client address, WSGI's `REMOTE_ADDR`;
 owners configure their own proxies there), `CF-Connecting-IP` on Cloudflare Workers, or the header the owner names
-(`ipHeader`, for a header their own proxy or CDN sets). From a list such as `X-Forwarded-For` it takes the **last**
-entry, the one the owner's proxy added. Surrounding space is trimmed and `::ffff:1.2.3.4` becomes `1.2.3.4`. No usable
-address: `null`.
+(`ipHeader`, for a header their own proxy or CDN sets). Surrounding space is trimmed and `::ffff:1.2.3.4` becomes
+`1.2.3.4`. No usable address: `null`.
+
+**Reading the header** (conformance `header_addresses`); a header sent on several lines is one value, its lines joined
+with `", "` in order (a proxy such as HAProxy adds its own line after the visitor's):
+
+- **A list** such as `X-Forwarded-For`: the entries are walked **from the right**, skipping those inside the owner's
+  **trusted proxies** (the option `trustedProxies`, else `STILEBASE_TRUSTED_PROXIES`: addresses and ranges such as
+  `10.0.0.0/8` or `2600:1f18::/32`, in a list or one string separated by commas or spaces; an entry that isn't one is
+  left out). The first entry that isn't trusted is the visitor's (the ones before it are the visitor's to write);
+  the leftmost when every one is. Without trusted proxies that's the **last** entry, the one the owner's proxy added.
+  So a load balancer and nginx before the app both count as the owner's. IPv4-mapped entries and ranges are IPv4;
+  an IPv6 range never covers an IPv4 address.
+- **`CloudFront-Viewer-Address`** (any case): `ip:port`, the port dropped: IPv6 without brackets loses its last
+  `:<digits>`, and `[ip]:port` is accepted. A value without a port, or with a comma (two lines), gives no address.
+  Trusted proxies don't apply.
+- **An entry that isn't an address** (`unknown`, `203.0.113.07`: IPv4 octets have no leading zeros) gives no address,
+  wherever the walk stopped. Any other header holds one address, read the same way.
 
 ## 5. Skipped paths
 
@@ -203,7 +218,7 @@ On `pass` + `settle_after`, the agent is charged only for a page the site delive
    agent yet.
 2. A body larger than `settle_after.max_bytes` (the answer's, capped by the settings') can't be held: the gate stops
    reading it, answers `502` and doesn't settle (the agent isn't charged). Nor can a protocol switch (`101`, a
-   WebSocket): `502`, not settled.
+   WebSocket): `502`, not settled. (A gate that is a proxy answers both `503`: section 12.)
    A server feature that sends a body around the gate (ASGI's `http.response.pathsend` or `zerocopysend`) is turned off
    for a held request, so the gate sees the whole body.
 3. `POST <stilebase>/v1/gate/sites/<gateway id>/settle`, signed: the same body as `decide` (the payment header
@@ -223,6 +238,7 @@ On `pass` + `settle_after`, the agent is charged only for a page the site delive
 | API URL | `STILEBASE_API_URL`, else `https://stilebase.com` | Where Stilebase is |
 | disabled | `STILEBASE_DISABLED` | Every request passes, nothing is asked |
 | IP header / client IP | per platform (section 4) | Where the visitor's real address is |
+| trusted proxies | `STILEBASE_TRUSTED_PROXIES` | The owner's own proxies, skipped when reading a list in the IP header (section 4) |
 | assume https | on | The scheme sent is `https` whatever the app sees (behind a TLS-terminating proxy) |
 | on error | warn | Where the gate reports what went wrong (it never throws into the app) |
 
@@ -254,7 +270,7 @@ Every adapter builds what it sends the same way:
   `Content-Length` added to those.
 - **The gate's own answers**, each with `Content-Type: application/json` and `Cache-Control: no-store`:
   - a payment whose outcome isn't known: `503`, `Retry-After: <n>`, body `{"error":"payment_outcome_unknown"}`;
-  - a paid answer that can't be held: `502`, body `{"error":"answer_not_payable"}`.
+  - a paid answer that can't be held: `502`, body `{"error":"answer_not_payable"}` (a proxy's is `503`: section 12).
 - **`respond`**: Stilebase's status, headers and body, plus `Cache-Control: no-store` (replacing any); no other header
   is added (no default `Content-Type`).
 - **The gate can't send its own answer** anyway (the server refuses it, which the header rule above makes all but
@@ -414,3 +430,45 @@ with `host` the reported host (above), compared in constant time. The answer is 
 With an install key, `decide` and `settle` carry the reported host in `request` (`"host": "shop.example.com"`), so the
 owner sees which host a request came to when it's decided under the primary. Section 6's rule stays: `path` never
 carries the host. With a site key it's left out.
+
+## 12. A gate that is a proxy (conformance `proxy_answers`)
+
+A gate can also be a reverse proxy of its own in front of a whole site (a server or container between the owner's
+CDN or load balancer and the site), rather than code inside the site's app. Everything above applies to it. What follows
+applies **only** to such a gate: an in-app gate keeps the answers above, since nothing sends its requests around it.
+
+The owner's proxy in front of it (CloudFront, nginx, Caddy) may send a request **around the gate**, straight to the
+site, when the gate can't be reached, so the site stays up while the gate is down. Such a proxy can tell only by the
+status code, and `502` and `504` are what it reacts to (CloudFront makes a refused connection `504` and a dropped one
+`502`). So the gate keeps those codes for that one meaning:
+
+- **It never answers `500` or `504`.**
+- **It answers `502` only to send a request around it** (`proxy_answers.unreachable`: `Stilebase-Gate: unreachable`,
+  body `{"error":"site_unreachable"}`): for a request **without a payment** whose flow reached `pass` (section 6:
+  Stilebase said so or failed, the gate is off or has no key, a skipped path, a remembered pass) and that **never
+  reached the site**: the gate couldn't connect to it (refused, unreachable, no connection within its connect timeout,
+  a failed TLS handshake), or failed itself between `pass` and sending it on. Resending such a request repeats
+  nothing.
+- **A failure before the flow reached `pass`** (reading or parsing the request) is `503`
+  (`proxy_answers.gate_failed`): a request made to crash the gate is never sent around it. A failure reading
+  Stilebase's answer is Stilebase's (section 6: the request passes), never the gate's.
+- **A failure after the site got the request** (the connection reset, no answer within the gate's upstream timeout)
+  is `503` (`gate_failed`): the site isn't sent it twice. Once the answer started, nothing can be taken back: the
+  connection is cut, as by any proxy.
+- **A request carrying a payment never gets `502` or `504`.** A failure that may pass (Stilebase, the site, a timeout,
+  the gate's limit on bytes held) is the `503` with `Retry-After` of section 10 (`unknown_payment`); one that can't (a
+  paid answer too large to hold, a paid protocol switch: section 7) is `503` **without** `Retry-After`
+  (`proxy_answers.not_payable`), so the agent doesn't retry the same failure. A paid request's whole time, from its
+  arrival to its settled answer, has a limit, below the timeouts of every proxy in front.
+- **The site's own `502` and `504`** go out as `503`, with the site's status in `X-Stilebase-Upstream-Status`, so they
+  never send a request around the gate. Every other status of the site's passes unchanged.
+
+`proxy_answers.statuses` lists each case. Also, for a gate that is a proxy:
+
+- **The payment headers** (`PAYMENT-SIGNATURE`, `X-PAYMENT`) are removed before the request goes to the site: the gate
+  holds and settles the payment, and the site never sees one.
+- **A paid answer** goes out with `Cache-Control: private, no-store`, replacing the site's for that answer: nothing
+  after the gate may keep a paid page with its receipt.
+- **The visitor's address** (section 4) comes from the connection, unless the connection comes from a trusted proxy
+  (or carries a secret the owner's CDN adds, compared in constant time and removed before Stilebase and the site): only
+  then is the IP header read. From any other connection the header is ignored, never refused.

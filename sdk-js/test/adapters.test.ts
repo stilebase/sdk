@@ -168,6 +168,27 @@ describe("express", () => {
     stilebase = new FakeStilebase();
     await fetch(`${await site({ ipHeader: "x-forwarded-for" })}/listings`, { headers: { ...GPTBOT, "x-forwarded-for": "20.15.240.70, 198.51.100.9" } });
     expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
+    server?.close();
+    stilebase = new FakeStilebase();
+    const chain = "20.15.240.70, 198.51.100.9, 10.0.0.5, 127.0.0.1";
+    await fetch(`${await site({ ipHeader: "x-forwarded-for", trustedProxies: ["10.0.0.0/8", "127.0.0.1"] })}/listings`, {
+      headers: { ...GPTBOT, "x-forwarded-for": chain },
+    });
+    expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
+  });
+
+  it("reads STILEBASE_TRUSTED_PROXIES and CloudFront-Viewer-Address", async () => {
+    process.env.STILEBASE_TRUSTED_PROXIES = "10.0.0.0/8 127.0.0.1";
+    try {
+      await fetch(`${await site({ ipHeader: "x-forwarded-for" })}/listings`, { headers: { ...GPTBOT, "x-forwarded-for": "198.51.100.9, 10.0.0.5" } });
+    } finally {
+      delete process.env.STILEBASE_TRUSTED_PROXIES;
+    }
+    expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
+    server?.close();
+    stilebase = new FakeStilebase();
+    await fetch(`${await site({ ipHeader: "cloudfront-viewer-address" })}/listings`, { headers: { ...GPTBOT, "cloudfront-viewer-address": "2600:1f18:abcd::7:443" } });
+    expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("2600:1f18:abcd::7");
   });
 });
 
@@ -251,6 +272,13 @@ describe("fetch", () => {
     Object.defineProperty(request, "cf", { value: { asn: 16509, httpProtocol: "HTTP/2" } });
     await wrapped(request, { STILEBASE_KEY: KEY }, {});
     expect(stilebase.to(DECIDE)[0]!.body).toMatchObject({ client_ip: "198.51.100.9", edge: { asn: 16509, http_protocol: "HTTP/2" } });
+  });
+
+  it("reads STILEBASE_TRUSTED_PROXIES from the Worker's env", async () => {
+    const wrapped = withGate(handler, { apiUrl: API, fetch: stilebase.fetch, onError: () => undefined, ipHeader: "x-forwarded-for" });
+    const request = new Request("https://shop.example.com/listings", { headers: { ...GPTBOT, "x-forwarded-for": "198.51.100.9, 10.0.0.5" } });
+    await wrapped(request, { STILEBASE_KEY: KEY, STILEBASE_TRUSTED_PROXIES: "10.0.0.0/8" }, {});
+    expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
   });
 
   it("reads STILEBASE_DOMAINS from the Worker's env as a list var too", async () => {

@@ -3,8 +3,8 @@
 import type { ServerResponse } from "node:http";
 import { parse } from "node:url";
 
-import { type Gate, type GateDecision, type GateOptions, type SettleDecision, addressFrom, addressOf, createGate, unknownPayment } from "./core.js";
-import { type Capture, Copy, type GateRequest, bodyAllowed, normalizeIp, paymentOf } from "./protocol.js";
+import { type Gate, type GateDecision, type GateOptions, type SettleDecision, addressOf, createGate, trustedProxies, unknownPayment } from "./core.js";
+import { type Capture, Copy, type GateRequest, type Network, bodyAllowed, headerAddress, normalizeIp, paymentOf } from "./protocol.js";
 
 /** The parts of Express's request the gate uses (no dependency on Express's types). */
 export interface ExpressRequest {
@@ -22,8 +22,12 @@ export type ExpressResponse = ServerResponse;
 
 export interface ExpressGateOptions extends GateOptions {
   /** Read the visitor's address from this header (one your proxy or CDN sets, e.g. "cf-connecting-ip"). Default:
-   * Express's req.ip, which follows your "trust proxy" setting. Never a header anyone can set. */
+   * Express's req.ip, which follows your "trust proxy" setting. Never a header anyone can set. CloudFront-Viewer-Address
+   * is read without its port. */
   ipHeader?: string;
+  /** Your own proxies' addresses and ranges ("10.0.0.0/8"; a list, or one string separated by commas or spaces), skipped
+   * when reading a list in ipHeader (X-Forwarded-For) from the right. Default: STILEBASE_TRUSTED_PROXIES. */
+  trustedProxies?: string | string[];
   /** Or work it out yourself. */
   clientIp?: (req: ExpressRequest) => string | null | undefined;
 }
@@ -31,8 +35,9 @@ export interface ExpressGateOptions extends GateOptions {
 /** Express middleware: Stilebase decides each request; a payment is settled once your route answered. */
 export function gate(options: ExpressGateOptions = {}) {
   const siteGate = createGate(options, "express");
+  const trusted = trustedProxies(options.trustedProxies);
   return function stilebaseGate(req: ExpressRequest, res: ExpressResponse, next: (error?: unknown) => void): void {
-    const request = gateRequest(req, options);
+    const request = gateRequest(req, options, trusted);
     const paying = paymentOf(request) !== null;
     siteGate.check(request).then(
       (decision) => {
@@ -121,10 +126,11 @@ function pairs(flat: string[]): Array<[string, string]> {
   return out;
 }
 
-function gateRequest(req: ExpressRequest, options: ExpressGateOptions): GateRequest {
+function gateRequest(req: ExpressRequest, options: ExpressGateOptions, trusted: Network[]): GateRequest {
   let ip: string | null | undefined = null;
   try {
-    ip = options.clientIp ? addressOf(options.clientIp(req)) : options.ipHeader ? addressFrom(req.get(options.ipHeader)) : req.ip;
+    const header = options.ipHeader;
+    ip = options.clientIp ? addressOf(options.clientIp(req)) : header ? headerAddress(req.get(header), header, trusted) : req.ip;
   } catch {
     ip = null; // a clientIp that throws: no address
   }

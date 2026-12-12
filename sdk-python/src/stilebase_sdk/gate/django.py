@@ -2,7 +2,7 @@
 
     # settings.py
     MIDDLEWARE = ["stilebase_sdk.gate.django.GateMiddleware", ...]   # first, before anything that renders pages
-    STILEBASE_GATE = {"ip_header": "cf-connecting-ip"}           # optional: GateOptions' keywords, plus ip_header
+    STILEBASE_GATE = {"ip_header": "cf-connecting-ip"}  # optional: GateOptions' keywords, ip_header, trusted_proxies
 
 The key comes from STILEBASE_KEY (the environment, or STILEBASE_GATE["key"]).
 """
@@ -17,7 +17,7 @@ from django.conf import settings
 from django.http import HttpResponse
 
 from ._core import Capture, Copy, GateOptions, Pass, Respond, body_allowed, holdable, merge_headers, not_payable
-from ._request import GateRequest, address_from, headers_of
+from ._request import GateRequest, address_from, headers_of, trusted_proxies
 from ._sync import SyncGate
 
 
@@ -26,13 +26,16 @@ class GateMiddleware:
     reaches your views.
 
     The visitor's address is REMOTE_ADDR, unless STILEBASE_GATE["ip_header"] names a header your proxy or CDN sets
-    (e.g. "cf-connecting-ip"). Never a header anyone can set. An async streaming response (Django's async iterators)
-    is never held or copied: a paid one is answered 502, not charged."""
+    (e.g. "cf-connecting-ip"; CloudFront-Viewer-Address is read without its port). Never a header anyone can set.
+    STILEBASE_GATE["trusted_proxies"] (default STILEBASE_TRUSTED_PROXIES): your own proxies' addresses and ranges,
+    skipped when reading a list in ip_header (X-Forwarded-For) from the right. An async streaming response (Django's
+    async iterators) is never held or copied: a paid one is answered 502, not charged."""
 
     def __init__(self, get_response: Callable[[Any], Any]) -> None:
         self.get_response = get_response
         options = dict(getattr(settings, "STILEBASE_GATE", {}))
         self.ip_header: str | None = options.pop("ip_header", None)
+        self.trusted = trusted_proxies(options.pop("trusted_proxies", None))
         self.gate = SyncGate(GateOptions(**options), adapter="django")
 
     def __call__(self, request: Any) -> Any:
@@ -139,7 +142,7 @@ class GateMiddleware:
 
     def request(self, request: Any) -> GateRequest:
         pairs = tuple((str(k), str(v)) for k, v in request.headers.items())
-        ip = address_from(headers_of(pairs), self.ip_header, request.META.get("REMOTE_ADDR"))
+        ip = address_from(headers_of(pairs), self.ip_header, request.META.get("REMOTE_ADDR"), self.trusted)
         return GateRequest(request.method, request.get_full_path(), pairs, scheme=request.scheme, ip=ip)
 
 

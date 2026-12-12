@@ -99,6 +99,7 @@ GateMiddleware(
     domain="example.com",  # with an install key: the site's domain, reported instead of each request's host
     domains="a.com,b.com",  # with an install key: the sites this gate serves, each decided with its own
     ip_header="cf-connecting-ip",  # the visitor's address from a header your proxy or CDN sets
+    trusted_proxies="10.0.0.0/8",  # your own proxies, skipped in an ip_header list (default: STILEBASE_TRUSTED_PROXIES)
     disabled=True,  # let everyone through and ask nothing (default: STILEBASE_DISABLED=1)
     assume_https=False,  # tell Stilebase the scheme the app sees (default: https, as behind a proxy that ends TLS)
     on_error=lambda error: log.warning(error),  # default: a warning on the "stilebase_sdk.gate" logger
@@ -107,7 +108,8 @@ GateMiddleware(
 
 **The visitor's address:** the connection's (ASGI) or `REMOTE_ADDR` (WSGI, Django); behind a proxy, make those the
 visitor's (`--proxy-headers`, `ProxyFix`), or name the header your proxy sets with `ip_header` (from a list such as
-`X-Forwarded-For`, its last entry). Never a header the visitor can set.
+`X-Forwarded-For`, its last entry, or the last that isn't one of your `trusted_proxies`: a load balancer and nginx
+both in front; `CloudFront-Viewer-Address` without its port). Never a header the visitor can set.
 
 ## Undo
 

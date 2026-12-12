@@ -110,6 +110,7 @@ gate({
   domain: "example.com", // with an install key: the site's domain, reported instead of each request's host (default: STILEBASE_DOMAIN)
   domains: "a.com,b.com", // with an install key: the sites this gate serves, each decided with its own (default: STILEBASE_DOMAINS)
   ipHeader: "cf-connecting-ip", // the visitor's address from a header your proxy or CDN sets
+  trustedProxies: "10.0.0.0/8", // your own proxies, skipped in an ipHeader list (default: STILEBASE_TRUSTED_PROXIES)
   assumeHttps: false, // send the scheme your app sees (default: https, as behind a TLS-terminating proxy)
   disabled: true, // pass everyone, ask nothing (default: STILEBASE_DISABLED=1)
   onError: (error) => log.warn(error), // default: a console warning, at most once a minute
@@ -117,7 +118,8 @@ gate({
 ```
 
 **The visitor's address:** Express's `req.ip`; `CF-Connecting-IP` on Cloudflare; elsewhere the header your proxy sets
-(`ipHeader`; from a list such as `X-Forwarded-For`, its last entry), or `clientIp` (Bun:
+(`ipHeader`; from a list such as `X-Forwarded-For`, its last entry, or the last that isn't one of your
+`trustedProxies`: a load balancer and nginx both in front; `CloudFront-Viewer-Address` without its port), or `clientIp` (Bun:
 `(request, server) => server.requestIP(request)?.address`; Deno: `(request, info) => info.remoteAddr.hostname`). Never a
 header the visitor can set.
 

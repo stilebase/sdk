@@ -7,6 +7,7 @@ import {
   type Capture,
   type GateRequest,
   type GateSettings,
+  type Network,
   decideBody,
   defaultSettings,
   notPayableAnswer,
@@ -14,6 +15,7 @@ import {
   unknownPaymentAnswer,
   isRecord,
   parseSettings,
+  parseNetworks,
   paymentOf,
   readAnswer,
   captureHeaders,
@@ -794,10 +796,9 @@ export function addressOf(value: unknown): string | null {
   return null;
 }
 
-/** The visitor's address from a header your proxy sets: from a list (X-Forwarded-For) its last entry, the one your
- * proxy added; the ones before it are the visitor's to write. */
-export function addressFrom(value: string | null | undefined): string | null {
-  return value?.split(",").pop()?.trim() || null;
+/** Trusted proxies (the ipHeader walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES. */
+export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string): Network[] {
+  return parseNetworks(given ?? fromEnv ?? env("STILEBASE_TRUSTED_PROXIES"));
 }
 
 /** Releases an answer's body the gate doesn't read (on Node an unread body holds its connection). */

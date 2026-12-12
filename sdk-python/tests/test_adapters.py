@@ -7,6 +7,8 @@ import base64
 import hashlib
 from typing import Any
 
+import pytest
+
 from tests.fake_stilebase import (
     API,
     CHROME,
@@ -131,6 +133,64 @@ def test_asgi_takes_the_address_from_the_header_you_name() -> None:
         with TestClient(app) as client:
             client.get("/", headers={"user-agent": GPTBOT, "x-forwarded-for": "20.15.240.70, 198.51.100.9"})
         assert stilebase.to("decide")[0].body["client_ip"] == expected
+
+
+def test_asgi_reads_trusted_proxies_and_cloudfront(monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from stilebase_sdk.gate.asgi import GateMiddleware
+
+    chain = {"x-forwarded-for": "20.15.240.70, 198.51.100.9, 10.0.0.5, 127.0.0.1"}
+    viewer = {"cloudfront-viewer-address": "[2600:1f18:abcd::7]:443"}
+    monkeypatch.setenv("STILEBASE_TRUSTED_PROXIES", "10.0.0.0/8, 127.0.0.1")
+    for ip_header, headers, expected in (
+        ("x-forwarded-for", chain, "198.51.100.9"),
+        ("cloudfront-viewer-address", viewer, "2600:1f18:abcd::7"),
+    ):
+        stilebase = FakeStilebase()
+        app = Starlette(routes=[Route("/", lambda request: PlainTextResponse("ok"))])
+        app.add_middleware(GateMiddleware, ip_header=ip_header, key=KEY, api_url=API, transport=stilebase.async_transport)
+        with TestClient(app) as client:
+            client.get("/", headers={"user-agent": GPTBOT, **headers})
+        assert stilebase.to("decide")[0].body["client_ip"] == expected
+
+
+def test_wsgi_and_django_read_trusted_proxies() -> None:
+    _django()
+    from django.conf import settings
+    from django.http import HttpResponse
+    from django.test import RequestFactory
+
+    from stilebase_sdk.gate.django import GateMiddleware as DjangoGate
+    from stilebase_sdk.gate.wsgi import GateMiddleware as WsgiGate
+
+    chain = "20.15.240.70, 198.51.100.9, 10.0.0.5"
+    stilebase = FakeStilebase()
+    wsgi = WsgiGate(
+        lambda environ, start_response: (start_response("200 OK", []), [b"ok"])[1],
+        ip_header="x-forwarded-for",
+        trusted_proxies=["10.0.0.0/8"],
+        key=KEY,
+        api_url=API,
+        transport=stilebase.transport,
+    )
+    environ = {"REQUEST_METHOD": "GET", "PATH_INFO": "/", "HTTP_USER_AGENT": GPTBOT, "HTTP_X_FORWARDED_FOR": chain}
+    list(wsgi({**environ, "wsgi.url_scheme": "https", "REMOTE_ADDR": "10.0.0.5"}, lambda status, headers: None))
+    assert stilebase.to("decide")[0].body["client_ip"] == "198.51.100.9"
+
+    stilebase = FakeStilebase()
+    settings.STILEBASE_GATE = {
+        "key": KEY,
+        "api_url": API,
+        "transport": stilebase.transport,
+        "ip_header": "x-forwarded-for",
+        "trusted_proxies": "10.0.0.0/8",
+    }
+    DjangoGate(lambda request: HttpResponse("ok"))(RequestFactory().get("/", HTTP_USER_AGENT=GPTBOT, HTTP_X_FORWARDED_FOR=chain))
+    assert stilebase.to("decide")[0].body["client_ip"] == "198.51.100.9"
 
 
 def test_wsgi() -> None:

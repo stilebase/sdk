@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 from urllib.parse import quote
 
 from ._core import Capture, Copy, GateOptions, Pass, Respond, body_allowed, holdable, merge_headers, not_payable, reason
-from ._request import GateRequest, address_from, headers_of
+from ._request import GateRequest, Network, address_from, headers_of
+from ._request import trusted_proxies as trusted_proxies_of
 from ._sync import SyncGate
 
 StartResponse = Callable[..., Any]
@@ -24,9 +25,12 @@ class GateMiddleware:
     """Forwards each request to Stilebase and does what it says: AI agents pay per request with x402, everyone else
     reaches your app.
 
-    `ip_header`: read the visitor's address from this header (one your proxy or CDN sets). Default: REMOTE_ADDR (behind
-    a proxy, Werkzeug's ProxyFix makes it the visitor's). Never a header anyone can set. `client_ip`: or work it out
-    from the environ yourself. The other keywords: GateOptions.
+    `ip_header`: read the visitor's address from this header (one your proxy or CDN sets). Default: REMOTE_ADDR
+    (behind a proxy, Werkzeug's ProxyFix makes it the visitor's). Never a header anyone can set. `trusted_proxies`:
+    your own proxies' addresses and ranges ("10.0.0.0/8"; a list, or one string separated by commas or spaces),
+    skipped when reading a list in `ip_header` (X-Forwarded-For) from the right; default STILEBASE_TRUSTED_PROXIES.
+    CloudFront-Viewer-Address is read without its port. `client_ip`: or work it out from the environ yourself. The
+    other keywords: GateOptions.
     """
 
     def __init__(
@@ -34,16 +38,18 @@ class GateMiddleware:
         app: WSGIApp,
         *,
         ip_header: str | None = None,
+        trusted_proxies: str | Sequence[str] | None = None,
         client_ip: Callable[[dict[str, Any]], str | None] | None = None,
         **options: Any,
     ) -> None:
         self.app = app
         self.ip_header = ip_header
+        self.trusted = trusted_proxies_of(trusted_proxies)
         self.client_ip = client_ip
         self.gate = SyncGate(GateOptions(**options), adapter="wsgi")
 
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
-        request = request_from_environ(environ, self.ip_header, self.client_ip)
+        request = request_from_environ(environ, self.ip_header, self.client_ip, self.trusted)
         decision = self.gate.check(request)
         if isinstance(decision, Respond):
             return self._gate_answer(environ, start_response, decision, request.payment is not None)
@@ -231,13 +237,16 @@ def _respond(start_response: StartResponse, decision: Respond) -> list[bytes]:
 
 
 def request_from_environ(
-    environ: dict[str, Any], ip_header: str | None = None, client_ip: Callable[[dict[str, Any]], str | None] | None = None
+    environ: dict[str, Any],
+    ip_header: str | None = None,
+    client_ip: Callable[[dict[str, Any]], str | None] | None = None,
+    trusted: Sequence[Network] = (),
 ) -> GateRequest:
     """The request as the gate forwards it, from a WSGI environ."""
     pairs = [(k[5:].replace("_", "-").lower(), str(v)) for k, v in environ.items() if k.startswith("HTTP_")]
     pairs += [(k.replace("_", "-").lower(), str(environ[k])) for k in ("CONTENT_TYPE", "CONTENT_LENGTH") if environ.get(k)]
     try:
-        ip = client_ip(environ) if client_ip else address_from(headers_of(pairs), ip_header, environ.get("REMOTE_ADDR"))
+        ip = client_ip(environ) if client_ip else address_from(headers_of(pairs), ip_header, environ.get("REMOTE_ADDR"), trusted)
     except Exception:
         ip = None  # a client_ip that raises: no address
     # PATH_INFO is the path's bytes decoded as latin-1 (PEP 3333): encode those same bytes again.
