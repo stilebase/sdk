@@ -25,7 +25,13 @@ decides with that site, exactly as with its site key. Until then everyone gets t
 `STILEBASE_DOMAIN=example.com` (or the keyword `domain`), on a public server, behind a proxy that doesn't pass the
 `Host` header, or when one key serves sites on several servers: the gate then serves that domain's own site, and
 Stilebase adds it once its check passes. Without it, the host the gate finds waits for your yes in the dashboard
-(**Add it?**). A gate serves one site in 0.3.
+(**Add it?**).
+
+**Several sites behind one gate (0.3.1):** list them, `STILEBASE_DOMAINS=a.com,b.com` (or the keyword `domains`). A
+request to a listed domain (or its `www.` twin) is decided with that domain's own site, never another's: one
+server can serve different clients' sites. A listed domain Stilebase hasn't added yet, or whose site is archived or
+paused, lets its visitors through. Each site keeps its own settings, remembered visitors and circuit breaker. Other
+hosts are decided as before: with `STILEBASE_DOMAIN`'s site when it's set, else with the key's primary site.
 
 Python 3.10 or later. The only dependency is `httpx`.
 
@@ -89,6 +95,7 @@ GateMiddleware(
     app,
     key="sbk_…",  # or an install key, sbi_…; default: STILEBASE_KEY
     domain="example.com",  # with an install key: the site's domain, reported instead of each request's host
+    domains="a.com,b.com",  # with an install key: the sites this gate serves, each decided with its own
     ip_header="cf-connecting-ip",  # the visitor's address from a header your proxy or CDN sets
     disabled=True,  # let everyone through and ask nothing (default: STILEBASE_DISABLED=1)
     assume_https=False,  # tell Stilebase the scheme the app sees (default: https, as behind a proxy that ends TLS)

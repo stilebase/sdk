@@ -32,6 +32,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
         key: options.key ?? fromEnv(rest[0], "STILEBASE_KEY"),
         apiUrl: options.apiUrl ?? fromEnv(rest[0], "STILEBASE_API_URL"),
         domain: options.domain ?? fromEnv(rest[0], "STILEBASE_DOMAIN"),
+        domains: options.domains ?? fromEnv(rest[0], "STILEBASE_DOMAINS"),
         disabled: options.disabled ?? (switchedOff(fromEnv(rest[0], "STILEBASE_DISABLED")) ? true : undefined),
       },
       "fetch",

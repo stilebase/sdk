@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+Several sites behind one gate (SPEC.md section 11, "Several sites: `STILEBASE_DOMAINS`").
+
+- New option `domains` / `STILEBASE_DOMAINS` (commas or spaces between domains, at most 50): with an install key, each
+  listed domain, or its `www.` twin, is decided with **that domain's own site**, never another's, so one server can
+  serve different clients' sites. Entries that aren't bare domains are ignored with a warning.
+- Every enroll call carries the list, and Stilebase answers with each listed domain's site (`sites`), so a new process
+  learns every site from one call. A listed domain without a site (not proven yet, archived, paused) lets its visitors
+  through and is reported to Stilebase as the owner's own (`source: "domain"`).
+- Settings, remembered passes, decisions in flight and the circuit breaker are kept per site: a visitor remembered on
+  one site is asked about on another, and one site's failures never open another's breaker.
+- With `STILEBASE_DOMAIN` set too, it's listed as well, and hosts that aren't listed are decided with its site.
+- Nothing changes for gates without `STILEBASE_DOMAINS`.
+
 ## 0.3.0
 
 Install keys (SPEC.md section 11). `STILEBASE_KEY` can hold an account's install key (`sbi_…`) instead of a site key:

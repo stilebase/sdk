@@ -11,6 +11,7 @@ from tests.fake_stilebase import (
     API,
     CHROME,
     GPTBOT,
+    INSTALL_KEY,
     KEY,
     PAYMENT,
     RECEIPT,
@@ -67,6 +68,28 @@ def test_asgi() -> None:
     assert settled.body["delivery"]["sha256"] == hashlib.sha256(PAGE.encode()).hexdigest()
     copy = captured(stilebase)
     assert (copy["status"], base64.b64decode(copy["body"]), copy["size"], copy["truncated"]) == (200, b"the l", 12, True)
+
+
+def test_asgi_takes_the_domains_it_serves() -> None:
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from stilebase_sdk.gate.asgi import GateMiddleware
+
+    stilebase = FakeStilebase(enroll=(200, {"status": "verifying", "retry_seconds": 30}))
+    app = Starlette(routes=[Route("/", lambda request: PlainTextResponse(PAGE))])
+    domains = "a.example.org,b.example.org"
+    app.add_middleware(GateMiddleware, key=INSTALL_KEY, api_url=API, domains=domains, transport=stilebase.async_transport)
+    with TestClient(app, base_url="http://b.example.org") as client:
+        assert client.get("/", headers={"user-agent": CHROME}).text == PAGE
+    [enroll] = stilebase.to("enroll")
+    assert (enroll.body["host"], enroll.body["source"], enroll.body["domains"]) == (
+        "b.example.org",
+        "domain",
+        ["a.example.org", "b.example.org"],
+    )
 
 
 def test_asgi_withholds_a_page_whose_settlement_failed() -> None:

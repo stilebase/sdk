@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { gate as expressGate } from "../src/express.js";
 import { withGate } from "../src/fetch.js";
-import { API, BROWSER, CAPTURES, DECIDE, FakeStilebase, GPTBOT, KEY, PAID, SETTLE } from "./fake-stilebase.js";
+import { API, BROWSER, CAPTURES, DECIDE, ENROLL, FakeStilebase, GPTBOT, INSTALL_KEY, KEY, PAID, SETTLE } from "./fake-stilebase.js";
 
 let stilebase: FakeStilebase;
 const BIG = "x".repeat(2000);
@@ -251,5 +251,11 @@ describe("fetch", () => {
     Object.defineProperty(request, "cf", { value: { asn: 16509, httpProtocol: "HTTP/2" } });
     await wrapped(request, { STILEBASE_KEY: KEY }, {});
     expect(stilebase.to(DECIDE)[0]!.body).toMatchObject({ client_ip: "198.51.100.9", edge: { asn: 16509, http_protocol: "HTTP/2" } });
+  });
+
+  it("reads STILEBASE_DOMAINS from the Worker's env", async () => {
+    const wrapped = withGate(handler, { apiUrl: API, fetch: stilebase.fetch, onError: () => undefined });
+    await wrapped(new Request("https://b.example.org/", { headers: BROWSER }), { STILEBASE_KEY: INSTALL_KEY, STILEBASE_DOMAINS: "a.example.org,b.example.org" }, {});
+    expect(stilebase.to(ENROLL)[0]!.body).toMatchObject({ host: "b.example.org", source: "domain", domains: ["a.example.org", "b.example.org"] });
   });
 });

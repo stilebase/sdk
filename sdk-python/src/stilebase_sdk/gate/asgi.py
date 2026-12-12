@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping, Sequence
 from typing import Any
 from urllib.parse import quote
 
@@ -55,6 +55,7 @@ class GateMiddleware:
         key: str | None = None,
         api_url: str | None = None,
         domain: str | None = None,
+        domains: str | Sequence[str] | None = None,
         disabled: bool | None = None,
         assume_https: bool = True,
         on_error: Callable[[Exception], None] | None = None,
@@ -70,6 +71,7 @@ class GateMiddleware:
             key=key,
             api_url=api_url,
             domain=domain,
+            domains=domains,
             disabled=disabled,
             assume_https=assume_https,
             on_error=on_error,
