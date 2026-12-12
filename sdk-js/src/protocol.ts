@@ -304,7 +304,7 @@ export function parseIp(text: string | null | undefined): { v6: boolean; value: 
 }
 
 /** Trusted proxies from a list (an array, or a string of entries separated by commas or spaces); entries that aren't
- * an address or a range are left out. */
+ * an address or a range, or wider than /8, are left out. */
 export function parseNetworks(given: string | readonly string[] | null | undefined): Network[] {
   const entries = typeof given === "string" ? given.split(/[\s,]+/) : (given ?? []);
   const networks: Network[] = [];
@@ -318,7 +318,7 @@ export function parseNetworks(given: string | readonly string[] | null | undefin
     // an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
     const mapped = !ip.v6 && address!.includes(":");
     const bits = length === undefined ? width : Number(length) - (mapped ? 96 : 0);
-    if (bits < 0 || bits > width) continue;
+    if (bits < 8 || bits > width) continue; // wider than /8 (0.0.0.0/0) would trust what the visitor writes
     const shift = BigInt(width - bits);
     networks.push({ v6: ip.v6, base: (ip.value >> shift) << shift, bits });
   }

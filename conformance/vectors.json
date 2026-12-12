@@ -174,13 +174,13 @@
         "address": "2600:1f18:abcd::7"
       },
       {
-        "why": "an IPv6 range never covers an IPv4 entry",
+        "why": "an IPv6 range never covers an IPv4 entry (::a00:0/104 holds the same numbers as 10.0.0.0/8)",
         "header": "x-forwarded-for",
         "lines": [
           "203.0.113.7, 10.0.0.5"
         ],
         "trusted_proxies": [
-          "::/0"
+          "::a00:0/104"
         ],
         "address": "10.0.0.5"
       },
@@ -216,6 +216,19 @@
           "::ffff:10.0.0.5"
         ],
         "address": "203.0.113.7"
+      },
+      {
+        "why": "a range wider than /8 is left out: it would trust what the visitor writes",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 198.51.100.9, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "0.0.0.0/0",
+          "::/0",
+          "10.0.0.0/7"
+        ],
+        "address": "10.0.0.5"
       },
       {
         "why": "an IPv6 address with an IPv4 tail",

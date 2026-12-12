@@ -15,7 +15,7 @@ import {
   unknownPaymentAnswer,
   isRecord,
   parseSettings,
-  normalizeIp,
+  parseIp,
   parseNetworks,
   paymentOf,
   readAnswer,
@@ -360,7 +360,7 @@ class SiteGate implements Gate {
     // without an address (visitors without one aren't told apart).
     const method = request.method.toUpperCase();
     const collector = request.headers.some(([name]) => name.toLowerCase() === COLLECT_HEADER);
-    const alike = !paying && !collector && normalizeIp(request.ip) !== null && (method === "GET" || method === "HEAD");
+    const alike = !paying && !collector && parseIp(request.ip) !== null && (method === "GET" || method === "HEAD");
     const shared = alike ? `${method} ${key}` : null;
     if (!paying) {
       const expires = lane.remembered.get(key);

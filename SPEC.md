@@ -97,8 +97,8 @@ with `", "` in order (a proxy such as HAProxy adds its own line after the visito
 
 - **A list** such as `X-Forwarded-For`: the entries are walked **from the right**, skipping those inside the owner's
   **trusted proxies** (the option `trustedProxies`, else `STILEBASE_TRUSTED_PROXIES`: addresses and ranges such as
-  `10.0.0.0/8` or `fd00::/8`, in a list or one string separated by commas or spaces; an entry that isn't one is
-  left out). Only the owner's **own** proxies' addresses belong there, never a cloud's or a CDN's shared ranges:
+  `10.0.0.0/8` or `fd00::/8`, in a list or one string separated by commas or spaces; an entry that isn't one, or a
+  range wider than `/8`, such as `0.0.0.0/0`, is left out). Only the owner's **own** proxies' addresses belong there, never a cloud's or a CDN's shared ranges:
   anyone with an address inside them could put any address before theirs. The first entry that isn't trusted is the visitor's (the ones before it are the visitor's to write);
   the leftmost when every one is. Without trusted proxies that's the **last** entry, the one the owner's proxy added.
   So a load balancer and nginx before the app both count as the owner's. IPv4-mapped entries and ranges are IPv4
@@ -107,6 +107,9 @@ with `", "` in order (a proxy such as HAProxy adds its own line after the visito
 - **`CloudFront-Viewer-Address`** (any case): `ip:port`, the port dropped: IPv6 without brackets loses its last
   `:<digits>`, and `[ip]:port` is accepted. A value without a port, or with a comma (two lines), gives no address.
   Trusted proxies don't apply.
+- **Under WSGI** the header is read from the environ, where a server that keeps header names with underscores puts a
+  visitor's `X_Forwarded_For` into the same key as `X-Forwarded-For`: there the owner's front proxy must drop such
+  names, or the address comes from `REMOTE_ADDR` (made the visitor's by the owner's own proxy middleware).
 - **An entry that isn't an address** (`unknown`, `203.0.113.07`: IPv4 octets have no leading zeros) gives no address,
   wherever the walk stopped. Any other header holds one address, read the same way.
 
@@ -159,7 +162,8 @@ answers with content (a framework that renders `/articles/1.js` as a page, say).
    key and no payment that arrive while one is being asked **wait for that answer** instead of asking again (within
    their own budget), and do what it says. A request carrying `Stilebase-Collect` (Stilebase's AgentView collector,
    signed for that one request) never shares an answer, either way: it always asks, and nobody waits on it. Nor does a
-   request without an address (`client_ip` null): visitors without one can't be told apart.
+   request without an address (`client_ip` null, or a value that isn't an address): visitors without one can't be told
+   apart.
 
    **The connection outlives the budget.** A call past its budget is **not aborted**: the request goes on without
    Stilebase (a failure, as below), and the call runs on in the background, at most 5 seconds in all (on Workers,
@@ -473,6 +477,12 @@ on those alone (on CloudFront: failover on `502` and `504` only), **never on `50
   never send a request around the gate. Every other status of the site's passes unchanged.
 
 `proxy_answers.statuses` lists each case. Also, for a gate that is a proxy:
+
+- **No shared cache of pages in front of it.** A cache in front (a CDN's, nginx's `proxy_cache`, Varnish) serves a
+  page a person's visit put there to every agent after, and the gate never hears of them: on gated paths it must not
+  keep pages (on CloudFront, caching disabled on the gated behaviors). Static files may be cached only by a path
+  prefix or an origin of files alone, never by extension on the app's paths (`/articles/42;x.css` is article 42 to
+  many routers). The gate's install guide says so for each setup.
 
 - **The payment headers** (`PAYMENT-SIGNATURE`, `X-PAYMENT`) are removed before the request goes to the site: the gate
   holds and settles the payment, and the site never sees one.

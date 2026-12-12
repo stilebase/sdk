@@ -109,7 +109,10 @@ GateMiddleware(
 **The visitor's address:** the connection's (ASGI) or `REMOTE_ADDR` (WSGI, Django); behind a proxy, make those the
 visitor's (`--proxy-headers`, `ProxyFix`), or name the header your proxy sets with `ip_header` (from a list such as
 `X-Forwarded-For`, its last entry, or the last that isn't one of your `trusted_proxies`: a load balancer and nginx
-both in front; `CloudFront-Viewer-Address` without its port). Never a header the visitor can set.
+both in front; `CloudFront-Viewer-Address` without its port). Never a header the visitor can set. Under WSGI (Flask,
+Django on WSGI) a server that keeps header names with underscores (uWSGI, gunicorn before 22) puts a visitor's
+`X_Forwarded_For` under the same name as `X-Forwarded-For`: there, have your front proxy drop such names, or use
+`ProxyFix` and leave `ip_header` unset.
 
 ## Undo
 
