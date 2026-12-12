@@ -279,6 +279,11 @@ describe("fetch", () => {
     const request = new Request("https://shop.example.com/listings", { headers: { ...GPTBOT, "x-forwarded-for": "198.51.100.9, 10.0.0.5" } });
     await wrapped(request, { STILEBASE_KEY: KEY, STILEBASE_TRUSTED_PROXIES: "10.0.0.0/8" }, {});
     expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
+    // a JSON list var
+    const listed = withGate(handler, { apiUrl: API, fetch: stilebase.fetch, onError: () => undefined, ipHeader: "x-forwarded-for" });
+    const again = new Request("https://shop.example.com/again", { headers: { ...GPTBOT, "x-forwarded-for": "198.51.100.8, 10.0.0.5" } });
+    await listed(again, { STILEBASE_KEY: KEY, STILEBASE_TRUSTED_PROXIES: ["10.0.0.0/8"] }, {});
+    expect(stilebase.to(DECIDE).at(-1)!.body!.client_ip).toBe("198.51.100.8");
   });
 
   it("reads STILEBASE_DOMAINS from the Worker's env as a list var too", async () => {

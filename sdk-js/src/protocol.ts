@@ -263,7 +263,7 @@ export function normalizeIp(value: string | null | undefined): string | null {
 
 // The visitor's address from a header (SPEC.md section 4, conformance header_addresses).
 
-/** An address or a range of them ("10.0.0.0/8", "2600:1f18::/32", or one address), for trusted proxies. */
+/** An address or a range of them ("10.0.0.0/8", "fd00::/8", or one address), for trusted proxies. */
 export interface Network {
   v6: boolean;
   base: bigint;
@@ -315,8 +315,10 @@ export function parseNetworks(given: string | readonly string[] | null | undefin
     if (!ip || extra !== undefined) continue;
     if (length !== undefined && !/^(0|[1-9]\d{0,2})$/.test(length)) continue;
     const width = ip.v6 ? 128 : 32;
-    const bits = length === undefined ? width : Number(length);
-    if (bits > width) continue;
+    // an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
+    const mapped = !ip.v6 && address!.includes(":");
+    const bits = length === undefined ? width : Number(length) - (mapped ? 96 : 0);
+    if (bits < 0 || bits > width) continue;
     const shift = BigInt(width - bits);
     networks.push({ v6: ip.v6, base: (ip.value >> shift) << shift, bits });
   }

@@ -10,6 +10,8 @@ The visitor's address behind several proxies or CloudFront (SPEC.md section 4).
 - `ipHeader: "cloudfront-viewer-address"` reads CloudFront's `ip:port` without the port (IPv6 too). Before, the port stayed
   on, and Stilebase couldn't match the address.
 - An entry that isn't an address (`unknown`) now gives no address, rather than being sent as one.
+- Requests without an address no longer wait on another request's decision: visitors without one can't be told
+  apart.
 - SPEC.md section 12: how a gate that is a reverse proxy in front of a whole site answers when it or the site fails.
   It changes nothing for the SDKs.
 

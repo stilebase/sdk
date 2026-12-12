@@ -191,8 +191,29 @@
           "203.0.113.7, ::ffff:10.0.0.5"
         ],
         "trusted_proxies": [
-          "::ffff:10.0.0.0/104",
-          "10.0.0.0/8"
+          "::ffff:10.0.0.0/104"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "an IPv4-mapped range shorter than ::ffff:0.0.0.0/96 isn't an IPv4 range: left out",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::ffff:10.0.0.0/95"
+        ],
+        "address": "10.0.0.5"
+      },
+      {
+        "why": "an IPv4-mapped address alone is the IPv4 address",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::ffff:10.0.0.5"
         ],
         "address": "203.0.113.7"
       },
@@ -2048,7 +2069,7 @@
     }
   ],
   "proxy_answers": {
-    "about": "Only for a gate that is a proxy in front of a whole site (SPEC.md section 12): its own answers where an in-app gate's differ (answers_sent). An in-app gate (the SDKs) doesn't check these. `answer` names one of the answers here, `unknown_payment` (answers_sent.gate_answers), or `site` (the site's own answer, its status given).",
+    "about": "Only for a gate that is a proxy in front of a whole site (SPEC.md section 12): its own answers where an in-app gate's differ (answers_sent). An in-app gate (the SDKs) doesn't check these. `answer` names one of the answers here, `unknown_payment` (answers_sent.gate_answers), or `site` (the site's own answer, its status given). `never_own`: statuses the gate never answers of its own (a site's own 500 passes unchanged; its 502 and 504 go out as 503).",
     "unreachable": {
       "status": 502,
       "headers": {
@@ -2075,7 +2096,7 @@
       },
       "body": "{\"error\":\"answer_not_payable\"}"
     },
-    "never": [
+    "never_own": [
       500,
       504
     ],

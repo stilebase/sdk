@@ -97,11 +97,13 @@ with `", "` in order (a proxy such as HAProxy adds its own line after the visito
 
 - **A list** such as `X-Forwarded-For`: the entries are walked **from the right**, skipping those inside the owner's
   **trusted proxies** (the option `trustedProxies`, else `STILEBASE_TRUSTED_PROXIES`: addresses and ranges such as
-  `10.0.0.0/8` or `2600:1f18::/32`, in a list or one string separated by commas or spaces; an entry that isn't one is
-  left out). The first entry that isn't trusted is the visitor's (the ones before it are the visitor's to write);
+  `10.0.0.0/8` or `fd00::/8`, in a list or one string separated by commas or spaces; an entry that isn't one is
+  left out). Only the owner's **own** proxies' addresses belong there, never a cloud's or a CDN's shared ranges:
+  anyone with an address inside them could put any address before theirs. The first entry that isn't trusted is the visitor's (the ones before it are the visitor's to write);
   the leftmost when every one is. Without trusted proxies that's the **last** entry, the one the owner's proxy added.
-  So a load balancer and nginx before the app both count as the owner's. IPv4-mapped entries and ranges are IPv4;
-  an IPv6 range never covers an IPv4 address.
+  So a load balancer and nginx before the app both count as the owner's. IPv4-mapped entries and ranges are IPv4
+  (`::ffff:10.0.0.0/104` is `10.0.0.0/8`; a mapped range shorter than `/96` is left out); an IPv6 range never covers
+  an IPv4 address.
 - **`CloudFront-Viewer-Address`** (any case): `ip:port`, the port dropped: IPv6 without brackets loses its last
   `:<digits>`, and `[ip]:port` is accepted. A value without a port, or with a comma (two lines), gives no address.
   Trusted proxies don't apply.
@@ -156,7 +158,8 @@ answers with content (a framework that renders `/articles/1.js` as a page, say).
    The budget is `timeout_ms`, or `settle_timeout_ms` for a request with a payment. Requests with the same remember
    key and no payment that arrive while one is being asked **wait for that answer** instead of asking again (within
    their own budget), and do what it says. A request carrying `Stilebase-Collect` (Stilebase's AgentView collector,
-   signed for that one request) never shares an answer, either way: it always asks, and nobody waits on it.
+   signed for that one request) never shares an answer, either way: it always asks, and nobody waits on it. Nor does a
+   request without an address (`client_ip` null): visitors without one can't be told apart.
 
    **The connection outlives the budget.** A call past its budget is **not aborted**: the request goes on without
    Stilebase (a failure, as below), and the call runs on in the background, at most 5 seconds in all (on Workers,
@@ -440,9 +443,11 @@ applies **only** to such a gate: an in-app gate keeps the answers above, since n
 The owner's proxy in front of it (CloudFront, nginx, Caddy) may send a request **around the gate**, straight to the
 site, when the gate can't be reached, so the site stays up while the gate is down. Such a proxy can tell only by the
 status code, and `502` and `504` are what it reacts to (CloudFront makes a refused connection `504` and a dropped one
-`502`). So the gate keeps those codes for that one meaning:
+`502`). So the gate keeps those codes for that one meaning, and the owner's proxy must send a request around the gate
+on those alone (on CloudFront: failover on `502` and `504` only), **never on `500` or `503`**: the gate's own `503`s
+(a payment's included) must reach the visitor.
 
-- **It never answers `500` or `504`.**
+- **It never answers `500` or `504` of its own** (`proxy_answers.never_own`); the site's `500` passes as it is.
 - **It answers `502` only to send a request around it** (`proxy_answers.unreachable`: `Stilebase-Gate: unreachable`,
   body `{"error":"site_unreachable"}`): for a request **without a payment** whose flow reached `pass` (section 6:
   Stilebase said so or failed, the gate is off or has no key, a skipped path, a remembered pass) and that **never
@@ -450,7 +455,11 @@ status code, and `502` and `504` are what it reacts to (CloudFront makes a refus
   a failed TLS handshake), or failed itself between `pass` and sending it on. Resending such a request repeats
   nothing.
 - **A failure before the flow reached `pass`** (reading or parsing the request) is `503`
-  (`proxy_answers.gate_failed`): a request made to crash the gate is never sent around it. A failure reading
+  (`proxy_answers.gate_failed`): a request made to make the gate fail is never sent around it. So every failure while
+  handling a request, a crash of that request's work included, is caught and answered, never left to end the
+  connection. Only a process that dies cuts its connections, which the owner's proxy reads as `502` and sends around
+  the gate (with a payment too, on CloudFront): the one way around the rules above, kept as rare as the process's own
+  failure. A failure reading
   Stilebase's answer is Stilebase's (section 6: the request passes), never the gate's.
 - **A failure after the site got the request** (the connection reset, no answer within the gate's upstream timeout)
   is `503` (`gate_failed`): the site isn't sent it twice. Once the answer started, nothing can be taken back: the

@@ -89,7 +89,7 @@ def parse_ip(text: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address 
 
 def parse_networks(given: str | Sequence[str] | None) -> tuple[Network, ...]:
     """Trusted proxies from a list (a sequence, or a string of entries separated by commas or spaces); entries that
-    aren't an address or a range ("10.0.0.0/8", "2600:1f18::/32") are left out."""
+    aren't an address or a range ("10.0.0.0/8", "fd00::/8") are left out."""
     entries = re.split(r"[\s,]+", given) if isinstance(given, str) else list(given or ())
     networks: list[Network] = []
     for entry in entries:
@@ -99,8 +99,10 @@ def parse_networks(given: str | Sequence[str] | None) -> tuple[Network, ...]:
         ip = parse_ip(address)
         if ip is None or len(rest) > 1 or (rest and not re.fullmatch(r"0|[1-9]\d{0,2}", rest[0])):
             continue
-        bits = int(rest[0]) if rest else ip.max_prefixlen
-        if bits > ip.max_prefixlen:
+        # an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
+        mapped = ip.version == 4 and ":" in address
+        bits = int(rest[0]) - (96 if mapped else 0) if rest else ip.max_prefixlen
+        if not 0 <= bits <= ip.max_prefixlen:
             continue
         networks.append(ipaddress.ip_network(f"{ip}/{bits}", strict=False))
     return tuple(networks)

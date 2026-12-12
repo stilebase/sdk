@@ -39,7 +39,7 @@ from ._core import (
     with_host,
 )
 from ._http import KEEP_CONNECTING, LIMITS, budget, kept
-from ._request import GateRequest
+from ._request import GateRequest, normalize_ip
 
 COLLECT_HEADER = "stilebase-collect"  # AgentView's signed collector (SPEC.md section 4)
 
@@ -92,9 +92,11 @@ class AsyncGate(Engine):
             body = with_host(decide_body(request, settings, self.options.assume_https), host)
             payment = request.payment is not None
             collector = bool(request.header(COLLECT_HEADER))
-            if payment or collector or request.method.upper() not in ("GET", "HEAD") or asking.probe:
+            alone = normalize_ip(request.ip) is None  # visitors without an address aren't told apart
+            if payment or collector or alone or request.method.upper() not in ("GET", "HEAD") or asking.probe:
                 # Only reads without a payment share an answer; a probe asks alone; Stilebase's AgentView collector
-                # never shares one (its pass is its own, and a visitor's 402 isn't its answer).
+                # never shares one (its pass is its own, and a visitor's 402 isn't its answer), nor a request without
+                # an address.
                 answer = await self._ask("decide", body, site, settings.settle_timeout if payment else settings.timeout)
                 answered = True
                 return self.after_asking(request, settings, body, answer, asking, site, lane)

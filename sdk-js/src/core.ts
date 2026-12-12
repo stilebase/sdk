@@ -15,6 +15,7 @@ import {
   unknownPaymentAnswer,
   isRecord,
   parseSettings,
+  normalizeIp,
   parseNetworks,
   paymentOf,
   readAnswer,
@@ -355,10 +356,12 @@ class SiteGate implements Gate {
 
     const key = await sha256Hex(rememberMaterial(request, settings.remember_by));
     // Requests alike share one decision while it's in flight: GETs and HEADs only, keyed with the method too. Never
-    // Stilebase's AgentView collector (its pass is its own, and a visitor's 402 isn't its answer).
+    // Stilebase's AgentView collector (its pass is its own, and a visitor's 402 isn't its answer), nor a request
+    // without an address (visitors without one aren't told apart).
     const method = request.method.toUpperCase();
     const collector = request.headers.some(([name]) => name.toLowerCase() === COLLECT_HEADER);
-    const shared = !paying && !collector && (method === "GET" || method === "HEAD") ? `${method} ${key}` : null;
+    const alike = !paying && !collector && normalizeIp(request.ip) !== null && (method === "GET" || method === "HEAD");
+    const shared = alike ? `${method} ${key}` : null;
     if (!paying) {
       const expires = lane.remembered.get(key);
       if (expires !== undefined && expires > this.now()) return PASS;
@@ -797,7 +800,7 @@ export function addressOf(value: unknown): string | null {
 }
 
 /** Trusted proxies (the ipHeader walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES. */
-export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string): Network[] {
+export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string | readonly string[]): Network[] {
   return parseNetworks(given ?? fromEnv ?? env("STILEBASE_TRUSTED_PROXIES"));
 }
 

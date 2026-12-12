@@ -30,7 +30,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
   let siteGate: Gate | null = null;
   let trusted: Network[] | null = null;
   return async (request: Request, ...rest: Rest): Promise<Response> => {
-    trusted ??= trustedProxies(options.trustedProxies, fromEnv(rest[0], "STILEBASE_TRUSTED_PROXIES"));
+    trusted ??= trustedProxies(options.trustedProxies, listFromEnv(rest[0], "STILEBASE_TRUSTED_PROXIES"));
     // Workers have no process.env: the key, the API and the switch come from the Worker's env on first use.
     siteGate ??= createGate(
       {
@@ -38,7 +38,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
         key: options.key ?? fromEnv(rest[0], "STILEBASE_KEY"),
         apiUrl: options.apiUrl ?? fromEnv(rest[0], "STILEBASE_API_URL"),
         domain: options.domain ?? fromEnv(rest[0], "STILEBASE_DOMAIN"),
-        domains: options.domains ?? domainsFromEnv(rest[0]),
+        domains: options.domains ?? listFromEnv(rest[0]),
         disabled: options.disabled ?? (switchedOff(fromEnv(rest[0], "STILEBASE_DISABLED")) ? true : undefined),
       },
       "fetch",
@@ -198,10 +198,10 @@ function toResponse(decision: { status: number; headers: Record<string, string>;
   }
 }
 
-/** STILEBASE_DOMAINS from a Worker's env: a string, or a JSON var's list (its strings; anything else, an entry the
- * gate ignores with a warning). */
-function domainsFromEnv(env: unknown): string | string[] | undefined {
-  const value = (env as Record<string, unknown> | undefined)?.STILEBASE_DOMAINS;
+/** STILEBASE_DOMAINS or STILEBASE_TRUSTED_PROXIES from a Worker's env: a string, or a JSON var's list (its strings;
+ * anything else, an entry the gate ignores). */
+function listFromEnv(env: unknown, name = "STILEBASE_DOMAINS"): string | string[] | undefined {
+  const value = (env as Record<string, unknown> | undefined)?.[name];
   if (Array.isArray(value)) return value.map((entry) => (typeof entry === "string" ? entry : "\u0000"));
   return typeof value === "string" ? value : undefined;
 }

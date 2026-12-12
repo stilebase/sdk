@@ -282,6 +282,8 @@ describe("deciding", () => {
       g.check(request("/x", BROWSER, { method: "POST" })),
     ]);
     expect(stilebase.to(DECIDE)).toHaveLength(3);
+    await Promise.all([g.check(request("/y", BROWSER, { ip: null })), g.check(request("/y", BROWSER, { ip: null }))]);
+    expect(stilebase.to(DECIDE)).toHaveLength(5); // without an address, visitors aren't told apart: each asks
   });
 
   it("asks once when half open, and forgets a shared decision past its budget", async () => {
