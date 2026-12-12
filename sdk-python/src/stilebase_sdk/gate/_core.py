@@ -678,6 +678,10 @@ class Engine:
             self.report(
                 GateError("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead")
             )
+        if site and (given.strip() if isinstance(given, str) else len(given)) and not self.disabled:
+            self.report(
+                GateError("STILEBASE_DOMAINS needs an install key (sbi_…): every request is decided with this site key's site")
+            )
         if ignored and not self.disabled:
             self.report(
                 GateError(f"STILEBASE_DOMAINS: {ignored} entries ignored (not bare domains like example.com, or past the 50th)")
@@ -770,6 +774,11 @@ class Engine:
             return listed, self.listed[listed]
         return self.domain or given, self.fallback
 
+    def passes_unlisted(self, holder: Slot) -> bool:
+        """Several sites, no STILEBASE_DOMAIN: a host not listed passes at once, never reported nor proved (a visitor
+        picks the Host: reporting it would let anyone add hosts to an account's site)."""
+        return holder is self.primary and self.sent_domains is not None
+
     def reported_host(self, request: GateRequest) -> str:
         """A listed domain, else STILEBASE_DOMAIN, else the request's host, normalized."""
         return self.slot_for(request)[0]
@@ -826,7 +835,7 @@ class Engine:
             for s in self.listed.values():
                 if (s.site is not None) == want_site and s.ask_at <= now:
                     return s.host
-        if self.domain:
+        if self.domain or self.sent_domains is not None:  # only listed domains are reported then
             return None
         if self.primary.site is not None:
             return self.primary.host if self.primary.host and now >= self.primary.ask_at else None

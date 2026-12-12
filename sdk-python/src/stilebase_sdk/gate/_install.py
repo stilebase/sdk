@@ -86,8 +86,9 @@ def twin(host: str) -> str:
 
 def listed_domain(host: str, domains: Sequence[str]) -> str | None:
     """The listed domain a request's host is (SPEC.md section 11): the host normalized when listed, else its twin when
-    that is; None otherwise."""
-    name = normalize_host(host)
+    that is; None otherwise. Any port is dropped: servers route `a.com:8443` as a.com (listed domains have no port)."""
+    normal = normalize_host(host)
+    name = normal if normal.startswith("[") else normal.split(":")[0].rstrip(".")
     if not name:
         return None
     if name in domains:

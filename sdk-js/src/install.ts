@@ -70,7 +70,9 @@ export function twin(host: string): string {
 /** The listed domain a request's host is (SPEC.md section 11): the host normalized when listed, else its twin when
  * that is; null otherwise. */
 export function listedDomain(host: string, domains: readonly string[]): string | null {
-  const name = normalizeHost(host);
+  // Any port dropped: servers route `a.com:8443` as a.com, so it's a.com's request (listed domains have no port).
+  const normal = normalizeHost(host);
+  const name = normal.startsWith("[") ? normal : (normal.split(":")[0] ?? "").replace(/\.+$/, "");
   if (!name) return null;
   if (domains.includes(name)) return name;
   return domains.includes(twin(name)) ? twin(name) : null;

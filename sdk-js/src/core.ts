@@ -259,6 +259,9 @@ class SiteGate implements Gate {
     if (this.install && domain.trim() && !this.domain && !this.disabled) {
       this.report(new Error("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead"));
     }
+    if (site && (typeof value === "string" ? value.trim() : value.length) && !this.disabled) {
+      this.report(new Error("STILEBASE_DOMAINS needs an install key (sbi_…): every request is decided with this site key's site"));
+    }
     if (ignored && !this.disabled) {
       this.report(new Error(`STILEBASE_DOMAINS: ${ignored} entries ignored (not bare domains like example.com, or past the 50th)`));
     }
@@ -284,6 +287,9 @@ class SiteGate implements Gate {
       const given = normalizeHost(request.host ?? request.headers.find(([name]) => name.toLowerCase() === "host")?.[1] ?? "");
       const listed = this.names.length ? listedDomain(given, this.names) : null;
       holder = listed !== null ? this.listed.get(listed)! : this.fallback();
+      // Several sites, no STILEBASE_DOMAIN: a host not listed passes at once, never reported nor proved (a visitor
+      // picks the Host: reporting it would let anyone add hosts to an account's site).
+      if (holder === this.primary && this.sentDomains) return PASS;
       host = listed ?? this.domain ?? given;
       const proof = await proofAnswer(this.install.secret, host, request.method, request.path);
       if (proof !== null) return respond(200, { "content-type": "text/plain; charset=utf-8" }, proof);
@@ -612,7 +618,7 @@ class SiteGate implements Gate {
     if (holder !== this.primary && !holder.site && due(holder)) return holder.host;
     for (const s of this.listed.values()) if (!s.site && due(s)) return s.host;
     for (const s of this.listed.values()) if (s.site && due(s)) return s.host;
-    if (this.domain) return null;
+    if (this.domain || this.sentDomains) return null; // only listed domains are reported then
     if (this.primary.site) return this.primary.host && due(this.primary) ? this.primary.host : null;
     return mostSeen(this.hosts, now);
   }

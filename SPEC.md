@@ -358,13 +358,14 @@ blocks and payments must never apply to each other's visitors.
   bare domain as `STILEBASE_DOMAIN` is (lowercased); an entry that isn't one is ignored with a warning, and so is
   everything past the 50th. Each domain once. A value with any entry at all, even none usable, sets this mode: the
   primary is never taken. `STILEBASE_DOMAIN`, when set, is listed too (first). With a site key the
-  list is ignored.
-- **A request's listed domain** (conformance `install_hosts.listed`): its host normalized as above, when it's listed,
+  list is ignored, with a warning.
+- **A request's listed domain** (conformance `install_hosts.listed`): its host normalized as above, without any port
+  (servers route `a.com:8443` as `a.com`), when it's listed,
   else its `www.` twin when that's listed (`www.a.com` for `a.com`, `a.com` for `www.a.com`); none otherwise. For such
   a request the reported host (`request.host`, the proof) is the listed domain. Any other request is decided with
   `STILEBASE_DOMAIN`'s own site when it's set; otherwise it **passes**, never decided with the key's primary (which
-  may be another client's site), and its host is reported as hosts are before a key's first site (`"source":
-  "request"`), so the owner sees it. The gate then never takes the primary.
+  may be another client's site), at once: its host is never reported nor proved (a visitor picks the `Host`, and
+  reporting it would let anyone add hosts to the account's site). The gate then never takes the primary.
 - **Enrolling:** every enroll call carries the list (`"domains": ["a.com", "b.com"]`), and every answer carries
   `sites`: `[{"host", "gateway_id", "site_key"}]`, each a site of the key that a listed domain (or its twin) names and
   that is live (conformance `enroll_sites`). From each readable answer the gate takes, for each listed domain, the
@@ -374,9 +375,8 @@ blocks and payments must never apply to each other's visitors.
   a listed domain gives it that site too. So one call teaches a new process every site it serves.
 - **A listed domain without a site** (not proved yet, archived, paused): its requests pass. The gate enrolls it with
   `"source": "domain"` (the owner named it) when it's due: listed domains without a site first (in the list's order,
-  the request's own first), then those with one, then the hosts of section 11 above (without `STILEBASE_DOMAIN`, the
-  hosts not listed, seen as before a first site); still one call at a time, at
-  most one every 10 seconds. A domain is asked again no sooner than the `retry_seconds` of its own last call, and one
+  the request's own first, a refused one before any), then those with one; no other host is ever reported; still one
+  call at a time, at most one every 10 seconds. A domain is asked again no sooner than the `retry_seconds` of its own last call, and one
   holding a site also no sooner than that of the last call made while it was due (that answer named its site too).
 - **Refusals** are followed per site as for the primary: a call with a listed domain's site key refused with `401`
   or answered `404` enrolls that domain again as soon as the key may (before any other host), once for each site key

@@ -12,8 +12,9 @@ Several sites behind one gate (SPEC.md section 11, "Several sites: `STILEBASE_DO
   through and is reported to Stilebase as the owner's own (`source: "domain"`).
 - Settings, remembered passes, decisions in flight and the circuit breaker are kept per site: a visitor remembered on
   one site is asked about on another, and one site's failures never open another's breaker.
-- A host that isn't listed lets its visitors through (it's reported, so the owner sees it), never decided with the
-  key's primary site, which may be another client's. With `STILEBASE_DOMAIN` set too, it's listed as well, and hosts
+- A host that isn't listed lets its visitors through and isn't reported (a visitor picks the `Host`), never decided
+  with the key's primary site, which may be another client's. A port never hides a listed domain (`a.com:8443` is
+  `a.com`'s). With a site key, `STILEBASE_DOMAINS` is ignored with a warning. With `STILEBASE_DOMAIN` set too, it's listed as well, and hosts
   that aren't listed are decided with its site.
 - Nothing changes for gates without `STILEBASE_DOMAINS`.
 

@@ -30,8 +30,8 @@ Stilebase adds it once its check passes. Without it, the host the gate finds wai
 request to a listed domain (or its `www.` twin) is decided with that domain's own site, never another's: one
 server can serve different clients' sites. A listed domain Stilebase hasn't added yet, or whose site is archived or
 paused, lets its visitors through. Each site keeps its own settings, remembered visitors and circuit breaker. A
-host you don't list lets its visitors through too (it's shown to you in the dashboard), unless `STILEBASE_DOMAIN` is
-set: then it's decided with that domain's site. List only domains that serve their own pages: a visitor can send any
+host you don't list lets its visitors through too, and isn't reported (add it to the list to have it decided), unless
+`STILEBASE_DOMAIN` is set: then it's decided with that domain's site. `STILEBASE_DOMAINS` needs an install key. List only domains that serve their own pages: a visitor can send any
 listed domain's `Host`.
 
 Node 20 or later, or any runtime with the Fetch API. The package has no dependencies.

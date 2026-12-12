@@ -112,7 +112,7 @@ describe("a gate with STILEBASE_DOMAINS", () => {
     ]);
   });
 
-  it("lets hosts it doesn't list through, never deciding them with the primary, and reports them", async () => {
+  it("lets hosts it doesn't list through at once, never deciding nor reporting them", async () => {
     enrollWith({ status: "ready", gateway_id: GATEWAY_ID, site_key: KEY, primary: SITE_A, sites: [SITE_B] });
     const g = gate({ domains: "b.com" });
     expect(await g.check(at("other.com", "/", GPTBOT))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
@@ -121,10 +121,7 @@ describe("a gate with STILEBASE_DOMAINS", () => {
     expect(await g.check(at("other.com", "/", GPTBOT))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
     await tick();
     expect(stilebase.to(DECIDE)).toHaveLength(0);
-    expect(stilebase.to(ENROLL).map((c) => [c.body!.host, c.body!.source])).toEqual([
-      ["b.com", "domain"],
-      ["other.com", "request"],
-    ]);
+    expect(stilebase.to(ENROLL)).toHaveLength(0); // a visitor picks the Host: never reported
   });
 
   it("with STILEBASE_DOMAIN too, decides other hosts with that domain's site, never the primary", async () => {
@@ -281,5 +278,32 @@ describe("a gate with STILEBASE_DOMAINS (review 2)", () => {
     if (decision.action !== "hold") throw new Error("not held");
     expect(await g.settle({ ...decision.ticket }, { status: 200, body: new Uint8Array() })).toMatchObject({ action: "respond", status: 503 });
     expect(stilebase.to("/v1/gate/sites/" + GATEWAY_ID + "/settle")).toHaveLength(0);
+  });
+});
+
+describe("a gate with STILEBASE_DOMAINS (review 3)", () => {
+  it("decides a listed domain with a port as that domain", async () => {
+    enrollWith({ status: "ready", gateway_id: GATEWAY_ID, site_key: KEY, sites: [SITE_A] });
+    const g = gate({ domains: "a.com" });
+    expect(await g.check(at("a.com:8443", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 });
+    expect((stilebase.to(DECIDE)[0]!.body!.request as Record<string, unknown>).host).toBe("a.com");
+  });
+
+  it("warns that a site key ignores STILEBASE_DOMAINS", () => {
+    createGate({ key: KEY, domains: "a.com,b.com", apiUrl: API, fetch, now: () => now, onError: (e) => errors.push(e.message) });
+    expect(errors).toEqual(["STILEBASE_DOMAINS needs an install key (sbi_…): every request is decided with this site key's site"]);
+  });
+
+  it("never makes a host it doesn't list wait for a cold start", async () => {
+    let release = () => undefined as void;
+    stilebase.enroll = () => ({ status: 200, body: { status: "verifying", retry_seconds: 30 } });
+    const slow: typeof fetch = (input, init) =>
+      String(input).includes("/enroll") ? new Promise((done) => (release = () => done(fetch(input, init)))) : fetch(input, init);
+    const g = createGate({ key: INSTALL_KEY, domains: "a.com", apiUrl: API, fetch: slow, now: () => now, onError: () => undefined });
+    await g.check(at("a.com")); // starts the first enroll call, which hangs
+    const started = Date.now();
+    expect(await g.check(at("health.internal"))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
+    expect(Date.now() - started).toBeLessThan(500);
+    release();
   });
 });

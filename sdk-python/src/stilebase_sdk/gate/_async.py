@@ -70,6 +70,8 @@ class AsyncGate(Engine):
             if self.install is not None:
                 # A listed domain is decided with its own site, never another's (SPEC.md section 11).
                 host, holder = self.slot_for(request)
+                if self.passes_unlisted(holder):
+                    return PASS
                 proof = self.proof(request, host)
                 if proof is not None:
                     return proof

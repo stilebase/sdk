@@ -1493,7 +1493,11 @@
         },
         {
           "host": "a.com:8080",
-          "listed": null
+          "listed": "a.com"
+        },
+        {
+          "host": "www.b.com.:",
+          "listed": "www.b.com"
         },
         {
           "host": "evil-a.com",

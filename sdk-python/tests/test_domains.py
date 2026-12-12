@@ -4,6 +4,7 @@ gates against a fake Stilebase serving two gateways."""
 from __future__ import annotations
 
 import dataclasses
+import time
 from typing import Any
 
 import pytest
@@ -98,7 +99,7 @@ async def test_never_decides_a_listed_domain_without_a_site_with_the_primary(kin
 
 
 @KINDS
-async def test_lets_hosts_it_doesnt_list_through_and_reports_them(kind: str) -> None:
+async def test_lets_hosts_it_doesnt_list_through_never_reporting_them(kind: str) -> None:
     stilebase = two_sites({"status": "ready", "gateway_id": GATEWAY_ID, "site_key": KEY, "primary": SITE_A, "sites": [SITE_B]})
     stilebase.decide = (200, REQUIRED_402)
     h = Harness(kind, stilebase, domains="b.com")
@@ -108,7 +109,7 @@ async def test_lets_hosts_it_doesnt_list_through_and_reports_them(kind: str) -> 
     assert await h.check(at("other.com", "/", GPTBOT)) == Pass()  # never decided with the primary
     await h.settled()
     assert not stilebase.to("decide")
-    assert [(e["host"], e["source"]) for e in h.enrolled()] == [("b.com", "domain"), ("other.com", "request")]
+    assert h.enrolled() == []  # a visitor picks the Host: never reported
 
 
 @KINDS
@@ -270,3 +271,31 @@ async def test_never_settles_a_hold_it_cant_trace_with_another_site(kind: str) -
     decision = await h.settle(Hold({"request": {}}, 1000))
     assert isinstance(decision, Respond) and decision.status == 503
     assert not stilebase.to("settle")
+
+
+@KINDS
+async def test_decides_a_listed_domain_with_a_port_as_that_domain(kind: str) -> None:
+    stilebase = two_sites({"status": "ready", "gateway_id": GATEWAY_ID, "site_key": KEY, "sites": [SITE_A]})
+    stilebase.decide = (200, REQUIRED_402)
+    h = Harness(kind, stilebase, domains="a.com")
+    decision = await h.check(at("a.com:8443", "/", GPTBOT))
+    assert isinstance(decision, Respond) and decision.status == 402
+    assert to_a(stilebase, "decide")[0].body["request"]["host"] == "a.com"
+
+
+def test_warns_that_a_site_key_ignores_stilebase_domains() -> None:
+    errors: list[Exception] = []
+    SyncGate(GateOptions(key=KEY, domains="a.com,b.com", api_url=API, on_error=errors.append)).close()
+    assert [str(e) for e in errors] == [
+        "STILEBASE_DOMAINS needs an install key (sbi_…): every request is decided with this site key's site"
+    ]
+
+
+def test_never_makes_a_host_it_doesnt_list_wait_for_a_cold_start() -> None:
+    gate = SyncGate(GateOptions(key=INSTALL_KEY, domains="a.com", api_url=API, on_error=lambda _: None))
+    gate.enrolling = True  # a first enroll call under way
+    gate.first_enroll_at = gate.options.clock()
+    started = time.monotonic()
+    assert gate.check(at("health.internal")) == Pass()
+    assert time.monotonic() - started < 0.5
+    gate.close()
