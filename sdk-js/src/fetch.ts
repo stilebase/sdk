@@ -2,14 +2,18 @@
 //   export default { fetch: withGate(handler) }       (Workers: STILEBASE_KEY as a secret, read from env)
 //   Deno.serve(withGate(handler))
 
-import { type Gate, type GateOptions, type WaitUntil, addressFrom, addressOf, createGate, switchedOff } from "./core.js";
-import type { Capture, GateRequest } from "./protocol.js";
-import { Copy, bodyAllowed, mergeHeaders, normalizeIp } from "./protocol.js";
+import { type Gate, type GateOptions, type WaitUntil, addressOf, createGate, switchedOff, trustedProxies } from "./core.js";
+import type { Capture, GateRequest, Network } from "./protocol.js";
+import { Copy, bodyAllowed, headerAddress, mergeHeaders, normalizeIp } from "./protocol.js";
 
 export interface FetchGateOptions<Rest extends unknown[] = unknown[]> extends GateOptions {
   /** Read the visitor's address from this header (one your proxy or CDN sets). Default: on Cloudflare,
-   * CF-Connecting-IP; elsewhere none. Never a header anyone can set. */
+   * CF-Connecting-IP; elsewhere none. Never a header anyone can set. CloudFront-Viewer-Address is read without its port. */
   ipHeader?: string;
+  /** Your own proxies' addresses and ranges ("10.0.0.0/8"; a list, or one string separated by commas or spaces), skipped
+   * when reading a list in ipHeader (X-Forwarded-For) from the right. Default: STILEBASE_TRUSTED_PROXIES (a Worker's
+   * env, else the process's). */
+  trustedProxies?: string | string[];
   /** Or work it out yourself, from the request and the handler's other arguments (Bun: `server.requestIP(request)?.address`;
    * Deno: `info.remoteAddr.hostname`). */
   clientIp?: (request: Request, ...rest: Rest) => string | null | undefined;
@@ -24,6 +28,7 @@ interface CloudflareRequest extends Request {
 /** Wraps a fetch handler: Stilebase decides each request; a payment is settled once the handler answered. */
 export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options: FetchGateOptions<Rest> = {}): Handler<Rest> {
   let siteGate: Gate | null = null;
+  let trusted: Network[] | null = null;
   return async (request: Request, ...rest: Rest): Promise<Response> => {
     // Workers have no process.env: the key, the API and the switch come from the Worker's env on first use.
     siteGate ??= createGate(
@@ -32,15 +37,16 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
         key: options.key ?? fromEnv(rest[0], "STILEBASE_KEY"),
         apiUrl: options.apiUrl ?? fromEnv(rest[0], "STILEBASE_API_URL"),
         domain: options.domain ?? fromEnv(rest[0], "STILEBASE_DOMAIN"),
-        domains: options.domains ?? domainsFromEnv(rest[0]),
+        domains: options.domains ?? listFromEnv(rest[0]),
         disabled: options.disabled ?? (switchedOff(fromEnv(rest[0], "STILEBASE_DISABLED")) ? true : undefined),
       },
       "fetch",
     );
     const gate = siteGate;
+    trusted ??= trustedProxies(options.trustedProxies, listFromEnv(rest[0], "STILEBASE_TRUSTED_PROXIES"), gate);
     const ctx = rest[1] as { waitUntil?: (task: Promise<unknown>) => void } | undefined;
     const waitUntil: WaitUntil | undefined = typeof ctx?.waitUntil === "function" ? (task) => ctx.waitUntil!(task) : undefined;
-    const decision = await gate.check(gateRequest(request, options, rest), waitUntil);
+    const decision = await gate.check(gateRequest(request, options, rest, trusted), waitUntil);
     if (decision.action === "respond") return toResponse(decision);
 
     const started = Date.now();
@@ -69,12 +75,12 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
   };
 }
 
-function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGateOptions<Rest>, rest: Rest): GateRequest {
+function gateRequest<Rest extends unknown[]>(request: Request, options: FetchGateOptions<Rest>, rest: Rest, trusted: Network[]): GateRequest {
   const cf = (request as CloudflareRequest).cf;
   let ip: string | null = null;
   try {
     const header = options.ipHeader ?? (cf ? "cf-connecting-ip" : undefined);
-    ip = options.clientIp ? addressOf(options.clientIp(request, ...rest)) : header ? addressFrom(request.headers.get(header)) : null;
+    ip = options.clientIp ? addressOf(options.clientIp(request, ...rest)) : header ? headerAddress(request.headers.get(header), header, trusted) : null;
   } catch {
     ip = null; // a clientIp that throws: no address
   }
@@ -192,10 +198,10 @@ function toResponse(decision: { status: number; headers: Record<string, string>;
   }
 }
 
-/** STILEBASE_DOMAINS from a Worker's env: a string, or a JSON var's list (its strings; anything else, an entry the
- * gate ignores with a warning). */
-function domainsFromEnv(env: unknown): string | string[] | undefined {
-  const value = (env as Record<string, unknown> | undefined)?.STILEBASE_DOMAINS;
+/** STILEBASE_DOMAINS or STILEBASE_TRUSTED_PROXIES from a Worker's env: a string, or a JSON var's list (its strings;
+ * anything else, an entry the gate ignores). */
+function listFromEnv(env: unknown, name = "STILEBASE_DOMAINS"): string | string[] | undefined {
+  const value = (env as Record<string, unknown> | undefined)?.[name];
   if (Array.isArray(value)) return value.map((entry) => (typeof entry === "string" ? entry : "\u0000"));
   return typeof value === "string" ? value : undefined;
 }

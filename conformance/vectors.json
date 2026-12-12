@@ -86,6 +86,343 @@
       }
     ]
   },
+  "header_addresses": {
+    "about": "The visitor's address from the header the owner names (SPEC.md section 4: ipHeader / ip_header). `lines` are the header's lines as received (none: the header is missing); a gate joins them with \", \" in order. `trusted_proxies` (absent: none) is the option as given: a list, or one string. `address` is what the gate sends as client_ip.",
+    "cases": [
+      {
+        "why": "one address",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "no trusted proxies: the last entry, the one the owner's proxy added",
+        "header": "x-forwarded-for",
+        "lines": [
+          "198.51.100.9, 203.0.113.7"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "the owner's proxy skipped",
+        "header": "x-forwarded-for",
+        "lines": [
+          "198.51.100.9, 203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "a chain of two trusted proxies (a load balancer, then nginx on the same host)",
+        "header": "x-forwarded-for",
+        "lines": [
+          "198.51.100.9, 203.0.113.7, 172.31.4.2, 127.0.0.1"
+        ],
+        "trusted_proxies": [
+          "172.16.0.0/12",
+          "127.0.0.1"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "two header lines are one list, in order (the gate joins them with \", \")",
+        "header": "x-forwarded-for",
+        "lines": [
+          "198.51.100.9, 203.0.113.7",
+          "10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "a visitor's own entry inside a trusted range is never reached: the walk stops at the first untrusted entry",
+        "header": "x-forwarded-for",
+        "lines": [
+          "10.0.0.9, 203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "every entry trusted: the leftmost",
+        "header": "x-forwarded-for",
+        "lines": [
+          "10.0.0.1, 10.0.0.2"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": "10.0.0.1"
+      },
+      {
+        "why": "IPv6: a chain through a trusted range",
+        "header": "x-forwarded-for",
+        "lines": [
+          "2001:db8::9, 2600:1f18:abcd::7, fd00::1"
+        ],
+        "trusted_proxies": [
+          "fd00::/8"
+        ],
+        "address": "2600:1f18:abcd::7"
+      },
+      {
+        "why": "an IPv6 range never covers an IPv4 entry (::a00:0/104 holds the same numbers as 10.0.0.0/8)",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::a00:0/104"
+        ],
+        "address": "10.0.0.5"
+      },
+      {
+        "why": "IPv4-mapped IPv6 entries and ranges are IPv4",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, ::ffff:10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::ffff:10.0.0.0/104"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "an IPv4-mapped range shorter than ::ffff:0.0.0.0/96 isn't an IPv4 range: left out",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::ffff:10.0.0.0/95"
+        ],
+        "address": "10.0.0.5"
+      },
+      {
+        "why": "an IPv4-mapped address alone is the IPv4 address",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "::ffff:10.0.0.5"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "a range wider than /8 is left out: it would trust what the visitor writes",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 198.51.100.9, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "0.0.0.0/0",
+          "::/0",
+          "10.0.0.0/7"
+        ],
+        "address": "10.0.0.5"
+      },
+      {
+        "why": "a public IPv6 range wider than /32 is left out; a private one (inside fc00::/7) may be as wide as /8",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 2600:1f18:abcd::7, fd00::1"
+        ],
+        "trusted_proxies": [
+          "2600::/8",
+          "fd00::/8"
+        ],
+        "address": "2600:1f18:abcd::7"
+      },
+      {
+        "why": "an IPv6 range of /32 is accepted",
+        "header": "x-forwarded-for",
+        "lines": [
+          "20.15.240.70, 2001:db8::7"
+        ],
+        "trusted_proxies": [
+          "2001:db8::/32"
+        ],
+        "address": "20.15.240.70"
+      },
+      {
+        "why": "text longer than any address isn't one",
+        "header": "x-forwarded-for",
+        "lines": [
+          "a:............................................................:"
+        ],
+        "address": null
+      },
+      {
+        "why": "an IPv6 address with an IPv4 tail",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 64:ff9b::10.0.0.1"
+        ],
+        "trusted_proxies": [
+          "64:ff9b::/96"
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "ranges that aren't ranges are left out",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/33",
+          "nonsense",
+          "10.0.0.5/08",
+          "10.0.0.5/8/8",
+          "010.0.0.5"
+        ],
+        "address": "10.0.0.5"
+      },
+      {
+        "why": "trusted proxies as one string, separated by commas or spaces",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, 10.0.0.5, 192.168.1.1"
+        ],
+        "trusted_proxies": "10.0.0.0/8, 192.168.0.0/16",
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "an entry that isn't an address: no address",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, unknown"
+        ],
+        "address": null
+      },
+      {
+        "why": "the walk stops at an entry that isn't an address",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.7, unknown, 10.0.0.5"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": null
+      },
+      {
+        "why": "an IPv4 address with a leading zero isn't one",
+        "header": "x-forwarded-for",
+        "lines": [
+          "203.0.113.07"
+        ],
+        "address": null
+      },
+      {
+        "why": "surrounding space is trimmed",
+        "header": "x-forwarded-for",
+        "lines": [
+          "  203.0.113.7  "
+        ],
+        "address": "203.0.113.7"
+      },
+      {
+        "why": "an empty header: no address",
+        "header": "x-forwarded-for",
+        "lines": [
+          ""
+        ],
+        "address": null
+      },
+      {
+        "why": "no such header: no address",
+        "header": "x-forwarded-for",
+        "lines": [],
+        "address": null
+      },
+      {
+        "why": "a header with one address (no list)",
+        "header": "cf-connecting-ip",
+        "lines": [
+          " 2001:db8::1 "
+        ],
+        "address": "2001:db8::1"
+      },
+      {
+        "why": "CloudFront: ip:port, the port dropped",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "198.51.100.10:46532"
+        ],
+        "address": "198.51.100.10"
+      },
+      {
+        "why": "CloudFront: IPv6 without brackets, the last :port dropped",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "2600:1f18:abcd::7:443"
+        ],
+        "address": "2600:1f18:abcd::7"
+      },
+      {
+        "why": "CloudFront: [IPv6]:port accepted",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "[2600:1f18:abcd::7]:443"
+        ],
+        "address": "2600:1f18:abcd::7"
+      },
+      {
+        "why": "CloudFront: IPv4-mapped IPv6 is IPv4",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "::ffff:198.51.100.10:443"
+        ],
+        "address": "198.51.100.10"
+      },
+      {
+        "why": "CloudFront: the header's name in any case",
+        "header": "CloudFront-Viewer-Address",
+        "lines": [
+          "198.51.100.10:46532"
+        ],
+        "address": "198.51.100.10"
+      },
+      {
+        "why": "CloudFront: without a port, not CloudFront's form: no address",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "198.51.100.10"
+        ],
+        "address": null
+      },
+      {
+        "why": "CloudFront: two values (a second line) are never one visitor: no address",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "198.51.100.10:46532",
+          "203.0.113.7:1234"
+        ],
+        "address": null
+      },
+      {
+        "why": "CloudFront: trusted proxies don't apply (one value, no list)",
+        "header": "cloudfront-viewer-address",
+        "lines": [
+          "10.0.0.5:443"
+        ],
+        "trusted_proxies": [
+          "10.0.0.0/8"
+        ],
+        "address": "10.0.0.5"
+      }
+    ]
+  },
   "remember_keys": {
     "about": "SPEC.md section 6 step 3: remember_by = client_ip, user-agent, path; a missing value is empty.",
     "cases": [
@@ -1774,5 +2111,166 @@
       },
       "sites": {}
     }
-  ]
+  ],
+  "proxy_answers": {
+    "about": "Only for a gate that is a proxy in front of a whole site (SPEC.md section 12): its own answers where an in-app gate's differ (answers_sent). An in-app gate (the SDKs) doesn't check these. `answer` names one of the answers here, `unknown_payment` (answers_sent.gate_answers), `site` (the site's own answer, its status given) or `respond` (Stilebase's, its status given). `never_own`: statuses the gate never answers of its own (a site's own 500 passes unchanged; its 502 and 504 go out as 503).",
+    "unreachable": {
+      "status": 502,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "stilebase-gate": "unreachable"
+      },
+      "body": "{\"error\":\"site_unreachable\"}"
+    },
+    "gate_failed": {
+      "status": 503,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        "retry-after": "5"
+      },
+      "body": "{\"error\":\"gate_failed\"}"
+    },
+    "not_payable": {
+      "status": 503,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store"
+      },
+      "body": "{\"error\":\"answer_not_payable\"}"
+    },
+    "never_own": [
+      500,
+      504
+    ],
+    "statuses": [
+      {
+        "when": "the site can't be connected to, after pass",
+        "payment": false,
+        "answer": "unreachable",
+        "status": 502,
+        "retry_after": null
+      },
+      {
+        "when": "the gate fails between pass and sending the request on",
+        "payment": false,
+        "answer": "unreachable",
+        "status": 502,
+        "retry_after": null
+      },
+      {
+        "when": "the site can't be connected to",
+        "payment": true,
+        "answer": "unknown_payment",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the gate fails reading the request, before pass",
+        "payment": false,
+        "answer": "gate_failed",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the gate fails reading the request, before pass",
+        "payment": true,
+        "answer": "unknown_payment",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the site took the request, then reset it or passed the gate's upstream timeout",
+        "payment": false,
+        "answer": "gate_failed",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the site took the request, then reset it or passed the gate's upstream timeout",
+        "payment": true,
+        "answer": "unknown_payment",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the paid request's time limit passed",
+        "payment": true,
+        "answer": "unknown_payment",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "the gate's limit on bytes held is reached",
+        "payment": true,
+        "answer": "unknown_payment",
+        "status": 503,
+        "retry_after": 5
+      },
+      {
+        "when": "a paid answer larger than settle_after.max_bytes",
+        "payment": true,
+        "answer": "not_payable",
+        "status": 503,
+        "retry_after": null
+      },
+      {
+        "when": "a paid protocol switch (101)",
+        "payment": true,
+        "answer": "not_payable",
+        "status": 503,
+        "retry_after": null
+      },
+      {
+        "when": "the site answers 502",
+        "payment": false,
+        "answer": "site",
+        "status": 503,
+        "retry_after": null,
+        "site_status": 502,
+        "headers": {
+          "x-stilebase-upstream-status": "502"
+        }
+      },
+      {
+        "when": "the site answers 504",
+        "payment": false,
+        "answer": "site",
+        "status": 503,
+        "retry_after": null,
+        "site_status": 504,
+        "headers": {
+          "x-stilebase-upstream-status": "504"
+        }
+      },
+      {
+        "when": "Stilebase's respond with 502 or 504",
+        "payment": false,
+        "answer": "respond",
+        "status": 503,
+        "retry_after": null,
+        "respond_status": 502,
+        "headers": {
+          "x-stilebase-upstream-status": "502"
+        }
+      },
+      {
+        "when": "the site answers 500",
+        "payment": false,
+        "answer": "site",
+        "status": 500,
+        "retry_after": null,
+        "site_status": 500
+      },
+      {
+        "when": "the site answers 503",
+        "payment": false,
+        "answer": "site",
+        "status": 503,
+        "retry_after": null,
+        "site_status": 503
+      }
+    ]
+  }
 }

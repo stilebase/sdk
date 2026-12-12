@@ -7,6 +7,7 @@ import {
   type Capture,
   type GateRequest,
   type GateSettings,
+  type Network,
   decideBody,
   defaultSettings,
   notPayableAnswer,
@@ -14,6 +15,8 @@ import {
   unknownPaymentAnswer,
   isRecord,
   parseSettings,
+  parseIp,
+  parseNetworks,
   paymentOf,
   readAnswer,
   captureHeaders,
@@ -124,6 +127,8 @@ export interface Gate {
   tooLarge(): Respond;
   /** Send a captured answer in the background (one at a time; dropped when too many wait or it fails). */
   capture(capture: Capture, answer: CapturedAnswer, waitUntil?: WaitUntil): void;
+  /** Report a problem the way the gate reports its own (onError, else a console warning at most once a minute). */
+  report(error: unknown): void;
 }
 
 /** A gate for your site. Adapters (express, fetch) wrap it; use it directly for anything else. */
@@ -353,10 +358,12 @@ class SiteGate implements Gate {
 
     const key = await sha256Hex(rememberMaterial(request, settings.remember_by));
     // Requests alike share one decision while it's in flight: GETs and HEADs only, keyed with the method too. Never
-    // Stilebase's AgentView collector (its pass is its own, and a visitor's 402 isn't its answer).
+    // Stilebase's AgentView collector (its pass is its own, and a visitor's 402 isn't its answer), nor a request
+    // without an address (visitors without one aren't told apart).
     const method = request.method.toUpperCase();
     const collector = request.headers.some(([name]) => name.toLowerCase() === COLLECT_HEADER);
-    const shared = !paying && !collector && (method === "GET" || method === "HEAD") ? `${method} ${key}` : null;
+    const alike = !paying && !collector && parseIp(request.ip) !== null && (method === "GET" || method === "HEAD");
+    const shared = alike ? `${method} ${key}` : null;
     if (!paying) {
       const expires = lane.remembered.get(key);
       if (expires !== undefined && expires > this.now()) return PASS;
@@ -756,7 +763,7 @@ class SiteGate implements Gate {
     if (waitUntil) waitUntil(quiet);
   }
 
-  private report(error: unknown): void {
+  report(error: unknown): void {
     const err = error instanceof Error ? error : new Error(String(error));
     try {
       if (this.options.onError) return this.options.onError(err);
@@ -794,10 +801,15 @@ export function addressOf(value: unknown): string | null {
   return null;
 }
 
-/** The visitor's address from a header your proxy sets: from a list (X-Forwarded-For) its last entry, the one your
- * proxy added; the ones before it are the visitor's to write. */
-export function addressFrom(value: string | null | undefined): string | null {
-  return value?.split(",").pop()?.trim() || null;
+/** Trusted proxies (the ipHeader walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES. */
+export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string | readonly string[], gate?: Gate): Network[] {
+  const ignored: string[] = [];
+  const networks = parseNetworks(given ?? fromEnv ?? env("STILEBASE_TRUSTED_PROXIES"), ignored);
+  if (ignored.length) {
+    const why = "not an address or range, or too wide: IPv4 wider than /8, IPv6 than /32 or, private, /8";
+    gate?.report(new Error(`STILEBASE_TRUSTED_PROXIES: ignored ${ignored.map((e) => JSON.stringify(e)).join(", ")} (${why})`));
+  }
+  return networks;
 }
 
 /** Releases an answer's body the gate doesn't read (on Node an unread body holds its connection). */

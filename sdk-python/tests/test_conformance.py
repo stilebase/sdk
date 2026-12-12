@@ -23,6 +23,7 @@ from stilebase_sdk.gate._core import (
     skipped,
     unknown_payment,
 )
+from stilebase_sdk.gate._request import address_from, headers_of, parse_networks
 from tests.fake_stilebase import KEY, SETTINGS, VECTORS
 
 
@@ -42,6 +43,13 @@ def test_site_keys() -> None:
 @pytest.mark.parametrize("case", VECTORS["client_ips"]["cases"])
 def test_client_ips(case: dict[str, Any]) -> None:
     assert normalize_ip(case["ip"]) == case["normalized"]
+
+
+@pytest.mark.parametrize("case", VECTORS["header_addresses"]["cases"], ids=lambda case: case["why"])
+def test_header_addresses(case: dict[str, Any]) -> None:
+    headers = headers_of((case["header"], line) for line in case["lines"])  # lines joined with ", ", as adapters do
+    trusted = parse_networks(case.get("trusted_proxies"))
+    assert address_from(headers, case["header"], "192.0.2.1", trusted) == case["address"]
 
 
 @pytest.mark.parametrize("case", VECTORS["remember_keys"]["cases"])

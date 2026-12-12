@@ -17,6 +17,7 @@ from urllib.parse import quote
 from ._async import AsyncGate
 from ._core import Copy, GateOptions, Pass, Respond, body_allowed, holdable, merge_headers, not_payable, reason
 from ._request import GateRequest, address_from, headers_of
+from ._request import trusted_proxies as trusted_proxies_of
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -44,8 +45,11 @@ class GateMiddleware:
     reaches your app.
 
     `ip_header`: read the visitor's address from this header (one your proxy or CDN sets, e.g. "cf-connecting-ip").
-    Default: the connection's address (behind a proxy, run uvicorn with --proxy-headers so it's the visitor's). Never a
-    header anyone can set. `client_ip`: or work it out from the scope yourself. The other keywords: GateOptions.
+    Default: the connection's address (behind a proxy, run uvicorn with --proxy-headers so it's the visitor's). Never
+    a header anyone can set. `trusted_proxies`: your own proxies' addresses and ranges ("10.0.0.0/8"; a list, or one
+    string separated by commas or spaces), skipped when reading a list in `ip_header` (X-Forwarded-For) from the
+    right; default STILEBASE_TRUSTED_PROXIES. CloudFront-Viewer-Address is read without its port. `client_ip`: or work
+    it out from the scope yourself. The other keywords: GateOptions.
     """
 
     def __init__(
@@ -60,6 +64,7 @@ class GateMiddleware:
         assume_https: bool = True,
         on_error: Callable[[Exception], None] | None = None,
         ip_header: str | None = None,
+        trusted_proxies: str | Sequence[str] | None = None,
         client_ip: Callable[[Scope], str | None] | None = None,
         transport: Any = None,
     ) -> None:
@@ -78,6 +83,7 @@ class GateMiddleware:
             transport=transport,
         )
         self.gate = AsyncGate(options, adapter="asgi")
+        self.trusted = trusted_proxies_of(trusted_proxies, self.gate.report)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -219,7 +225,11 @@ class GateMiddleware:
         client = scope.get("client")
         try:
             fallback = client[0] if client else None
-            ip = self.client_ip(scope) if self.client_ip else address_from(headers_of(pairs), self.ip_header, fallback)
+            ip = (
+                self.client_ip(scope)
+                if self.client_ip
+                else address_from(headers_of(pairs), self.ip_header, fallback, self.trusted)
+            )
             if inspect.isawaitable(ip):  # an async client_ip: no address (a sync function is what it takes)
                 if inspect.iscoroutine(ip):
                     ip.close()

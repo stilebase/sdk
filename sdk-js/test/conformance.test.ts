@@ -11,9 +11,11 @@ import {
   bodyAllowed,
   captureHeaders,
   decideBody,
+  headerAddress,
   mergeHeaders,
   normalizeIp,
   notPayableAnswer,
+  parseNetworks,
   parseSettings,
   readAnswer,
   rememberMaterial,
@@ -37,6 +39,13 @@ describe("conformance", () => {
 
   it.each(vectors.client_ips.cases)("normalizes $ip", (v) => {
     expect(normalizeIp(v.ip)).toBe(v.normalized);
+  });
+
+  it.each(vectors.header_addresses.cases)("reads $header: $why", (v) => {
+    const headers = new Headers(); // joins a header's lines with ", ", as the adapters' frameworks do
+    for (const line of v.lines) headers.append(v.header, line);
+    const trusted = parseNetworks((v as { trusted_proxies?: string | string[] }).trusted_proxies);
+    expect(headerAddress(headers.get(v.header), v.header, trusted)).toBe(v.address);
   });
 
   it.each(vectors.remember_keys.cases)("remembers $path", async (v) => {

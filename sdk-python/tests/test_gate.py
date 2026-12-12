@@ -74,7 +74,7 @@ def test_the_decision_is_asked_for_and_obeyed() -> None:
     decision = gate.check(AGENT)
     assert isinstance(decision, Respond) and decision.status == 402 and decision.headers["cache-control"] == "no-store"
     [settings_call] = stilebase.to("settings")
-    assert settings_call.headers["stilebase-client"] == "stilebase-sdk/0.3.1 gate/sync"
+    assert settings_call.headers["stilebase-client"] == "stilebase-sdk/0.3.2 gate/sync"
     [asked] = stilebase.to("decide")
     assert asked.body["request"] == {"method": "GET", "scheme": "https", "path": "/listings/2"}
     assert asked.body["client_ip"] == "20.15.240.70"
@@ -271,10 +271,12 @@ def test_the_async_gate_asks_once_for_requests_alike() -> None:
         alike = GateRequest("GET", "/other", (("User-Agent", CHROME),), ip="198.51.100.4")
         results = await asyncio.gather(*(gate.check(alike) for _ in range(5)))
         assert all(r == Pass() for r in results)
+        nameless = GateRequest("GET", "/third", (("User-Agent", CHROME),))  # no address: visitors aren't told apart
+        await asyncio.gather(*(gate.check(nameless) for _ in range(2)))
         await gate.aclose()
         return len(stilebase.to("decide"))
 
-    assert asyncio.run(run()) == 1
+    assert asyncio.run(run()) == 3
 
 
 def test_the_async_gate_settles_and_captures() -> None:

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.2
+
+The visitor's address behind several proxies or CloudFront (SPEC.md section 4).
+
+- New keyword `trusted_proxies` / `STILEBASE_TRUSTED_PROXIES` (addresses and ranges such as `10.0.0.0/8`, separated by commas or
+  spaces): when `ip_header` names a list such as `X-Forwarded-For`, the gate walks it from the right past your own proxies,
+  so a load balancer and nginx in front both count as yours. Without it, nothing changes: the last entry, as before.
+  Ranges too wide to be your own (IPv4 wider than `/8`; IPv6 wider than `/32`, or `/8` inside the private `fc00::/7`)
+  are left out.
+- `ip_header: "cloudfront-viewer-address"` reads CloudFront's `ip:port` without the port (IPv6 too). Before, the port stayed
+  on, and Stilebase couldn't match the address.
+- An entry that isn't an address (`unknown`) now gives no address, rather than being sent as one.
+- Requests without an address no longer wait on another request's decision: visitors without one can't be told
+  apart.
+- SPEC.md section 12: how a gate that is a reverse proxy in front of a whole site answers when it or the site fails.
+  It changes nothing for the SDKs.
+
 ## 0.3.1
 
 Several sites behind one gate (SPEC.md section 11, "Several sites: `STILEBASE_DOMAINS`").
