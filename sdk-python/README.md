@@ -30,8 +30,10 @@ Stilebase adds it once its check passes. Without it, the host the gate finds wai
 **Several sites behind one gate (0.3.1):** list them, `STILEBASE_DOMAINS=a.com,b.com` (or the keyword `domains`). A
 request to a listed domain (or its `www.` twin) is decided with that domain's own site, never another's: one
 server can serve different clients' sites. A listed domain Stilebase hasn't added yet, or whose site is archived or
-paused, lets its visitors through. Each site keeps its own settings, remembered visitors and circuit breaker. Other
-hosts are decided as before: with `STILEBASE_DOMAIN`'s site when it's set, else with the key's primary site.
+paused, lets its visitors through. Each site keeps its own settings, remembered visitors and circuit breaker. A
+host you don't list lets its visitors through too (it's shown to you in the dashboard), unless `STILEBASE_DOMAIN` is
+set: then it's decided with that domain's site. List only domains that serve their own pages: a visitor can send any
+listed domain's `Host`.
 
 Python 3.10 or later. The only dependency is `httpx`.
 

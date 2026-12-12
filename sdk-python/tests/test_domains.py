@@ -98,13 +98,17 @@ async def test_never_decides_a_listed_domain_without_a_site_with_the_primary(kin
 
 
 @KINDS
-async def test_decides_hosts_it_doesnt_list_with_the_primary(kind: str) -> None:
+async def test_lets_hosts_it_doesnt_list_through_and_reports_them(kind: str) -> None:
     stilebase = two_sites({"status": "ready", "gateway_id": GATEWAY_ID, "site_key": KEY, "primary": SITE_A, "sites": [SITE_B]})
     stilebase.decide = (200, REQUIRED_402)
     h = Harness(kind, stilebase, domains="b.com")
-    decision = await h.check(at("other.com", "/", GPTBOT))
-    assert isinstance(decision, Respond) and decision.status == 402
-    assert to_a(stilebase, "decide")[0].body["request"]["host"] == "other.com"
+    assert await h.check(at("other.com", "/", GPTBOT)) == Pass()
+    await h.settled()
+    h.clock.at += 10
+    assert await h.check(at("other.com", "/", GPTBOT)) == Pass()  # never decided with the primary
+    await h.settled()
+    assert not stilebase.to("decide")
+    assert [(e["host"], e["source"]) for e in h.enrolled()] == [("b.com", "domain"), ("other.com", "request")]
 
 
 @KINDS

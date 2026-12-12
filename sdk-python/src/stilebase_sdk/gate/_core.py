@@ -739,7 +739,11 @@ class Engine:
         return (self.site is not None or self.install is not None) and not self.disabled
 
     def slots(self) -> list[Slot]:
-        return list(self.listed.values()) if self.domain else [self.primary, *self.listed.values()]
+        """The slots enroll answers fill. With STILEBASE_DOMAINS and no STILEBASE_DOMAIN, never the primary: a host not
+        listed passes (the primary may be another client's site) and is only reported."""
+        if self.domain or self.sent_domains is not None:
+            return list(self.listed.values())
+        return [self.primary, *self.listed.values()]
 
     def live(self, lane: Lane) -> bool:
         """The lane still kept for its gateway (not one left since)."""

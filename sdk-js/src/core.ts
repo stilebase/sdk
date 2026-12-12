@@ -314,13 +314,16 @@ class SiteGate implements Gate {
     }
   }
 
-  /** The slot deciding requests that aren't to a listed domain: STILEBASE_DOMAIN's own site, else the primary. */
+  /** The slot deciding requests that aren't to a listed domain: STILEBASE_DOMAIN's own site, else the primary (which,
+   * with STILEBASE_DOMAINS, never holds a site: those requests pass). */
   private fallback(): Slot {
     return this.domain ? this.listed.get(this.domain)! : this.primary;
   }
 
+  /** The slots enroll answers fill. With STILEBASE_DOMAINS and no STILEBASE_DOMAIN, never the primary: a host not
+   * listed passes (the primary may be another client's site) and is only reported. */
   private slots(): Slot[] {
-    return this.domain ? [...this.listed.values()] : [this.primary, ...this.listed.values()];
+    return this.domain || this.sentDomains ? [...this.listed.values()] : [this.primary, ...this.listed.values()];
   }
 
   /** The lane still kept for its gateway (not one left since). */

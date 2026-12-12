@@ -112,11 +112,19 @@ describe("a gate with STILEBASE_DOMAINS", () => {
     ]);
   });
 
-  it("decides hosts it doesn't list with the primary", async () => {
+  it("lets hosts it doesn't list through, never deciding them with the primary, and reports them", async () => {
     enrollWith({ status: "ready", gateway_id: GATEWAY_ID, site_key: KEY, primary: SITE_A, sites: [SITE_B] });
     const g = gate({ domains: "b.com" });
-    expect(await g.check(at("other.com", "/", GPTBOT))).toMatchObject({ action: "respond", status: 402 });
-    expect((stilebase.to(DECIDE)[0]!.body!.request as Record<string, unknown>).host).toBe("other.com");
+    expect(await g.check(at("other.com", "/", GPTBOT))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
+    await tick();
+    now += 10_000;
+    expect(await g.check(at("other.com", "/", GPTBOT))).toEqual({ action: "pass", responseHeaders: {}, capture: null });
+    await tick();
+    expect(stilebase.to(DECIDE)).toHaveLength(0);
+    expect(stilebase.to(ENROLL).map((c) => [c.body!.host, c.body!.source])).toEqual([
+      ["b.com", "domain"],
+      ["other.com", "request"],
+    ]);
   });
 
   it("with STILEBASE_DOMAIN too, decides other hosts with that domain's site, never the primary", async () => {
