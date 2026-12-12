@@ -29,7 +29,9 @@ from ._core import (
     EnrollCall,
     GateOptions,
     Hold,
+    Lane,
     Settings,
+    Slot,
     capture_body,
     decide_body,
     delivery,
@@ -51,9 +53,7 @@ class SyncGate(Engine):
     def __init__(self, options: GateOptions | None = None, adapter: str = "sync", **kwargs: Any) -> None:
         super().__init__(options or GateOptions(**kwargs), adapter)
         self._http = httpx.Client(transport=self.options.transport, follow_redirects=False, limits=LIMITS)
-        self._settings_lock = threading.Lock()
-        self._refreshing = False
-        self._captures: queue.Queue[dict[str, Any]] = queue.Queue(CAPTURE_QUEUE)
+        self._captures: queue.Queue[tuple[dict[str, Any], tuple[str, str] | None]] = queue.Queue(CAPTURE_QUEUE)
         self._capturing = False
         self._state = threading.Lock()
         self._busy = threading.Condition()
@@ -65,25 +65,28 @@ class SyncGate(Engine):
         asking: Asking | None = None
         answered = False
         host: str | None = None
-        site: tuple[str, str] | None = None
+        lane: Lane | None = None
         try:
             cold: float | None = None
+            holder = self.fallback
             if self.install is not None:
-                host = self.reported_host(request)
+                # A listed domain is decided with its own site, never another's (SPEC.md section 11).
+                host, holder = self.slot_for(request)
                 proof = self.proof(request, host)
                 if proof is not None:
                     return proof
-                self._enroll(host)
+                self._enroll(host, holder)
                 # A cold start waits for its first enroll call and then the settings, within SETTINGS_TIMEOUT in all.
-                if self.site is None and self.cold_wait() > 0:
+                if holder.site is None and self.cold_wait() > 0:
                     with self._busy:
-                        self._busy.wait_for(lambda: self.site is not None or not self.enrolling, self.cold_wait())
+                        self._busy.wait_for(lambda: holder.site is not None or not self.enrolling, self.cold_wait())
                     cold = self.cold_wait()
-                if self.site is None:
-                    return PASS
-            site = self.site  # decided, and any hold settled, for this one
-            settings = self._settings(cold)
-            before = self.before_asking(request, settings)
+            lane = self.lane_of(holder)
+            if lane is None:
+                return PASS
+            site = lane.site  # decided, and any hold settled, for this one
+            settings = self._settings(cold, lane)
+            before = self.before_asking(request, settings, lane)
             if not isinstance(before, Asking) or settings is None:
                 return before if not isinstance(before, Asking) else PASS
             asking = before
@@ -91,13 +94,13 @@ class SyncGate(Engine):
             budget = settings.settle_timeout if request.payment is not None else settings.timeout
             answer = self._ask("decide", body, site, budget)
             answered = True
-            return self.after_asking(request, settings, body, answer, asking, site)
+            return self.after_asking(request, settings, body, answer, asking, site, lane)
         except Exception as error:
             self.report(error)
             return unknown_payment() if request.payment is not None else PASS
         finally:
             if not answered:  # ended without Stilebase's answer (a fault here): counts nothing
-                self.release(asking)
+                self.release(asking, lane)
 
     def settle(self, hold: Hold, status: int, body: bytes) -> Decision:
         """The site answered a paid request (`body` its whole body, held): settle it (SPEC.md, section 7). `Pass`: send
@@ -105,7 +108,7 @@ class SyncGate(Engine):
         if len(body) > hold.max_bytes or not holdable(status):
             return not_payable()
         try:
-            settings = self.settings or Settings()
+            settings = self.settings_of(hold.site) or Settings()  # dropped meanwhile: the payment is still settled
             url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             answer = self._http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             if answer.status_code in (401, 404):
@@ -122,7 +125,7 @@ class SyncGate(Engine):
         CAPTURE_QUEUE waiting, the rest and any failure dropped."""
         try:
             payload = capture_body(order.token, status, headers, copy.body, copy.size, copy.truncated, ttfb_ms)
-            self._captures.put_nowait(payload)
+            self._captures.put_nowait((payload, order.site or self.site))  # the site that asked for it
             with self._state:
                 if self._capturing:
                     return
@@ -161,46 +164,43 @@ class SyncGate(Engine):
             self.report(error)
             return UNUSABLE
 
-    def _settings(self, wait: float | None = None) -> Settings | None:
+    def _settings(self, wait: float | None, lane: Lane) -> Settings | None:
         """`wait`: what's left of a cold start's budget (install keys): the settings load in the background and this
         request waits at most that long; None: the usual load, at most SETTINGS_TIMEOUT."""
-        if self.settings_at is None and wait is not None:
+        if lane.settings_at is None and wait is not None:
             with self._state:
-                start = not self._refreshing
-                self._refreshing = True
+                start = not lane.refreshing
+                lane.refreshing = True
             if start:
-                self._background(self._refresh)
+                self._background(lambda: self._refresh(lane))
             if wait > 0:
                 with self._busy:
-                    self._busy.wait_for(lambda: self.settings_at is not None, wait)
-            return self.settings
-        if self.settings_at is None:
-            if self._settings_lock.acquire(timeout=SETTINGS_TIMEOUT):  # one thread loads; the others wait for it
+                    self._busy.wait_for(lambda: lane.settings_at is not None, wait)
+            return lane.settings
+        if lane.settings_at is None:
+            if lane.load_lock.acquire(timeout=SETTINGS_TIMEOUT):  # one thread loads; the others wait for it
                 try:
-                    if self.settings_at is None:
-                        self._load_settings()
+                    if lane.settings_at is None:
+                        self._load_settings(lane)
                 finally:
-                    self._settings_lock.release()
-        elif self.settings_due():
+                    lane.load_lock.release()
+        elif self.settings_due(lane):
             with self._state:
-                if self._refreshing:
-                    return self.settings
-                self._refreshing = True
-            self._background(self._refresh)
-        return self.settings
+                if lane.refreshing:
+                    return lane.settings
+                lane.refreshing = True
+            self._background(lambda: self._refresh(lane))
+        return lane.settings
 
-    def left_site(self) -> None:
-        self._refreshing = False  # the old gateway's refresh runs on, dropped when it ends; the new one's may start
-
-    def _refresh(self) -> None:
+    def _refresh(self, lane: Lane) -> None:
         try:
-            self._load_settings()
+            self._load_settings(lane)
         finally:
             with self._state:
-                self._refreshing = False
+                lane.refreshing = False
 
-    def _load_settings(self) -> None:
-        site, generation = self.site_and_generation()
+    def _load_settings(self, lane: Lane) -> None:
+        site, generation = self.site_and_generation(lane)
         if site is None:  # the site was left before this load started
             return
         try:
@@ -211,12 +211,12 @@ class SyncGate(Engine):
             answer = self._http.get(url, headers=self.settings_headers(site), timeout=timeout)
             self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            self.tried_settings(generation)
+            self.tried_settings(generation, site)
             self.report(error)  # keep the last good settings, if any
 
-    def _enroll(self, host: str) -> None:
+    def _enroll(self, host: str, holder: Slot) -> None:
         """Reports a host when one is due (SPEC.md, section 11), on a background thread."""
-        target = self.enroll_target(host)
+        target = self.enroll_target(host, holder)
         if target is not None:
             self._background(lambda: self._enroll_call(target))
 
@@ -239,12 +239,14 @@ class SyncGate(Engine):
         while True:
             with self._state:  # checked and released together: a copy queued meanwhile is never left behind
                 try:
-                    payload = self._captures.get_nowait()
+                    payload, site = self._captures.get_nowait()
                 except queue.Empty:
                     self._capturing = False
                     return
+            if site is None:
+                continue
             try:
-                url, data, headers = self.signed_post("captures", payload)
+                url, data, headers = self.signed_post("captures", payload, site)
                 self._http.post(url, content=data, headers=headers, timeout=CAPTURE_TIMEOUT)
             except Exception as error:
                 self.report(error)

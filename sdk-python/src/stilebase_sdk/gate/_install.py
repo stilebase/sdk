@@ -9,6 +9,7 @@ import hmac
 import math
 import re
 import secrets
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs
@@ -20,6 +21,7 @@ PROOF_PATH = "/.well-known/stilebase-verify.txt"
 MIN_RETRY_SECONDS = 30
 UNREADABLE_RETRY_SECONDS = 60
 MAX_RETRY_SECONDS = 86400  # a day: a later retry_seconds is read as a day
+MAX_DOMAINS = 50  # STILEBASE_DOMAINS: entries past these are ignored
 INSTALL_KEY = re.compile(r"^sbi_([0-9a-f]{32})_([0-9a-f]{64})$")
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _SIGNATURE = re.compile(r"^[0-9a-f]{64}$")
@@ -56,6 +58,41 @@ def bare_domain(value: str) -> str | None:
         return None
     labels = domain.split(".")
     return domain if len(labels) >= 2 and all(_LABEL.match(label) for label in labels) else None
+
+
+def parse_domains(value: str | Sequence[object]) -> tuple[list[str], int]:
+    """STILEBASE_DOMAINS: the listed bare domains (lowercased, each once, at most MAX_DOMAINS), from entries separated by
+    commas and/or whitespace, and how many entries were ignored (not bare domains, or past the last)."""
+    entries: list[str | None] = []
+    for item in [value] if isinstance(value, str) else list(value):
+        entries.extend(re.split(r"[\s,]+", item) if isinstance(item, str) else [None])
+    domains: list[str] = []
+    ignored = 0
+    for entry in entries:
+        if entry == "":
+            continue
+        domain = None if entry is None else bare_domain(entry)
+        if domain is None or (domain not in domains and len(domains) >= MAX_DOMAINS):
+            ignored += 1
+        elif domain not in domains:
+            domains.append(domain)
+    return domains, ignored
+
+
+def twin(host: str) -> str:
+    """The www./bare twin: `www.a.com` for `a.com`, `a.com` for `www.a.com`."""
+    return host[4:] if host.startswith("www.") else f"www.{host}"
+
+
+def listed_domain(host: str, domains: Sequence[str]) -> str | None:
+    """The listed domain a request's host is (SPEC.md section 11): the host normalized when listed, else its twin when
+    that is; None otherwise."""
+    name = normalize_host(host)
+    if not name:
+        return None
+    if name in domains:
+        return name
+    return twin(name) if twin(name) in domains else None
 
 
 def _hmac_hex(secret: str, message: str) -> str:
@@ -98,6 +135,7 @@ class EnrollAnswer:
     ask_again_seconds: int
     own: Primary | None = None  # the reported host's own site when it's `ready` (host empty)
     readable: bool = True  # False: not a JSON object with a known `status`, a failed call (its wait holds the key)
+    sites: tuple[Primary, ...] = ()  # the key's live sites for the domains the gate listed, readable entries only
 
 
 def read_enroll_answer(document: Any) -> EnrollAnswer:
@@ -112,7 +150,14 @@ def read_enroll_answer(document: Any) -> EnrollAnswer:
     elif isinstance(retry, float) and math.isfinite(retry):
         ask_again = min(MAX_RETRY_SECONDS, max(MIN_RETRY_SECONDS, math.ceil(retry)))
     own = _primary({**document, "host": ""}) if status == "ready" else None
-    return EnrollAnswer(_primary(document.get("primary")), ask_again, own)
+    listed = document.get("sites")
+    sites = tuple(site for site in map(_primary, listed) if site is not None) if isinstance(listed, list) else ()
+    return EnrollAnswer(_primary(document.get("primary")), ask_again, own, sites=sites)
+
+
+def site_for(sites: Sequence[Primary], domain: str) -> Primary | None:
+    """A listed domain's site in an answer's `sites`: the entry for the domain, else the one for its twin."""
+    return next((s for s in sites if s.host == domain), None) or next((s for s in sites if s.host == twin(domain)), None)
 
 
 def _primary(value: Any) -> Primary | None:

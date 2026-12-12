@@ -25,7 +25,9 @@ from ._core import (
     EnrollCall,
     GateOptions,
     Hold,
+    Lane,
     Settings,
+    Slot,
     capture_body,
     decide_body,
     delivery,
@@ -49,11 +51,9 @@ class AsyncGate(Engine):
     def __init__(self, options: GateOptions | None = None, adapter: str = "async", **kwargs: Any) -> None:
         super().__init__(options or GateOptions(**kwargs), adapter)
         self._http: httpx.AsyncClient | None = None
-        self._settings_task: asyncio.Task[None] | None = None
         self._tasks: set[asyncio.Task[Any]] = set()
-        # GET/HEAD alike, no payment: one question at a time (the future, and when it was asked)
-        self._asking: dict[str, tuple[asyncio.Future[Answer], float]] = {}
-        self._captures: asyncio.Queue[dict[str, Any]] | None = None
+        # per gateway (Lane.asking), GET/HEAD alike, no payment: one question at a time (the future, when it was asked)
+        self._captures: asyncio.Queue[tuple[dict[str, Any], tuple[str, str] | None]] | None = None
         self._capturing: asyncio.Task[None] | None = None
         self._first_enroll: asyncio.Task[None] | None = None
 
@@ -63,24 +63,27 @@ class AsyncGate(Engine):
         asking: Asking | None = None
         answered = False
         host: str | None = None
-        site: tuple[str, str] | None = None
+        lane: Lane | None = None
         try:
             cold: float | None = None
+            holder = self.fallback
             if self.install is not None:
-                host = self.reported_host(request)
+                # A listed domain is decided with its own site, never another's (SPEC.md section 11).
+                host, holder = self.slot_for(request)
                 proof = self.proof(request, host)
                 if proof is not None:
                     return proof
-                self._enroll(host)
+                self._enroll(host, holder)
                 # A cold start waits for its first enroll call and then the settings, within SETTINGS_TIMEOUT in all.
-                if self.site is None and self._first_enroll is not None and self.cold_wait() > 0:
+                if holder.site is None and self._first_enroll is not None and self.cold_wait() > 0:
                     await asyncio.wait({self._first_enroll}, timeout=self.cold_wait())
                     cold = self.cold_wait()
-                if self.site is None:
-                    return PASS
-            site = self.site  # decided, and any hold settled, for this one
-            settings = await self._settings(cold)
-            before = self.before_asking(request, settings)
+            lane = self.lane_of(holder)
+            if lane is None:
+                return PASS
+            site = lane.site  # decided, and any hold settled, for this one
+            settings = await self._settings(cold, lane)
+            before = self.before_asking(request, settings, lane)
             if not isinstance(before, Asking) or settings is None:
                 return before if not isinstance(before, Asking) else PASS
             asking = before
@@ -92,40 +95,41 @@ class AsyncGate(Engine):
                 # never shares one (its pass is its own, and a visitor's 402 isn't its answer).
                 answer = await self._ask("decide", body, site, settings.settle_timeout if payment else settings.timeout)
                 answered = True
-                return self.after_asking(request, settings, body, answer, asking, site)
+                return self.after_asking(request, settings, body, answer, asking, site, lane)
             key = f"{request.method.upper()} {asking.key}"
             loop = asyncio.get_running_loop()
-            shared = self._asking.get(key)
+            asking_now = lane.asking
+            shared = asking_now.get(key)
             if shared is not None and loop.time() - shared[1] > settings.timeout:
                 # Waiting longer than its budget: the runtime may have cancelled it. Forgotten; this one asks again.
-                self._asking.pop(key, None)
+                asking_now.pop(key, None)
                 shared = None
             if shared is not None:  # another request like this one is being asked about: its answer is ours
-                self.release(asking)  # waiting on another's decision: this one asks nothing, counts nothing
+                self.release(asking, lane)  # waiting on another's decision: this one asks nothing, counts nothing
                 asking = None
                 try:
                     answer = await asyncio.wait_for(asyncio.shield(shared[0]), settings.timeout)
                 except asyncio.TimeoutError:
                     answer = UNUSABLE
-                return self.after_asking(request, settings, body, answer, None, site) if answer.usable else PASS
+                return self.after_asking(request, settings, body, answer, None, site, lane) if answer.usable else PASS
             future: asyncio.Future[Answer] = loop.create_future()
-            self._asking[key] = (future, loop.time())
+            asking_now[key] = (future, loop.time())
             answer = UNUSABLE  # what waiters get if this request is cancelled: they pass, and nothing is counted
             try:
                 answer = await self._ask("decide", body, site, settings.timeout)
                 answered = True
             finally:
-                if self._asking.get(key, (None, 0.0))[0] is future:
-                    self._asking.pop(key, None)
+                if asking_now.get(key, (None, 0.0))[0] is future:
+                    asking_now.pop(key, None)
                 if not future.done():
                     future.set_result(answer)
-            return self.after_asking(request, settings, body, answer, asking, site)
+            return self.after_asking(request, settings, body, answer, asking, site, lane)
         except Exception as error:
             self.report(error)
             return unknown_payment() if request.payment is not None else PASS
         finally:
             if not answered:  # ended without Stilebase's answer (cancelled, a fault here): counts nothing
-                self.release(asking)
+                self.release(asking, lane)
 
     async def settle(self, hold: Hold, status: int, body: bytes) -> Decision:
         """The site answered a paid request (`body` its whole body, held): settle it (SPEC.md, section 7). `Pass`: send
@@ -133,7 +137,7 @@ class AsyncGate(Engine):
         if len(body) > hold.max_bytes or not holdable(status):
             return not_payable()
         try:
-            settings = self.settings or Settings()
+            settings = self.settings_of(hold.site) or Settings()  # dropped meanwhile: the payment is still settled
             url, data, headers = self.signed_post("settle", {**hold.body, "delivery": delivery(status, body)}, hold.site)
             request = self.http.post(url, content=data, headers=headers, timeout=budget(settings.settle_timeout))
             answer = await asyncio.wait_for(request, settings.settle_timeout)
@@ -153,7 +157,7 @@ class AsyncGate(Engine):
             payload = capture_body(order.token, status, headers, copy.body, copy.size, copy.truncated, ttfb_ms)
             if self._captures is None:
                 self._captures = asyncio.Queue(CAPTURE_QUEUE)
-            self._captures.put_nowait(payload)
+            self._captures.put_nowait((payload, order.site or self.site))  # the site that asked for it
             if self._capturing is None or self._capturing.done():
                 self._capturing = self._spawn(self._send_captures())
         except asyncio.QueueFull:
@@ -203,29 +207,26 @@ class AsyncGate(Engine):
             self.report(error)
             return UNUSABLE
 
-    def left_site(self) -> None:
-        self._asking.clear()  # decisions shared for the old gateway
-        self._settings_task = None  # its load runs on, dropped when it ends; the new gateway's starts afresh
-
-    async def _settings(self, wait: float | None = None) -> Settings | None:
+    async def _settings(self, wait: float | None, lane: Lane) -> Settings | None:
         """`wait`: what's left of a cold start's budget (install keys); None: the usual SETTINGS_TIMEOUT."""
-        if self.settings_at is None:
+        if lane.settings_at is None:
             seconds = SETTINGS_TIMEOUT + 0.1 if wait is None else wait
-            load = self._load()
+            load = self._load(lane)
             if seconds > 0:
                 await asyncio.wait({load}, timeout=seconds)  # this request's deadline, never the load's
-        elif self.settings_due():
-            self._load()
-        return self.settings
+        elif self.settings_due(lane):
+            self._load(lane)
+        return lane.settings
 
     # The load runs as a task of its own: a request waiting on it that is cancelled (its client gone) never cancels it.
-    def _load(self) -> asyncio.Task[None]:
-        if self._settings_task is None or self._settings_task.done():
-            self._settings_task = self._spawn(self._load_settings())
-        return self._settings_task
+    def _load(self, lane: Lane) -> asyncio.Task[None]:
+        if lane.loading is None or lane.loading.done():
+            lane.loading = self._spawn(self._load_settings(lane))
+        task: asyncio.Task[None] = lane.loading
+        return task
 
-    async def _load_settings(self) -> None:
-        site, generation = self.site_and_generation()
+    async def _load_settings(self, lane: Lane) -> None:
+        site, generation = self.site_and_generation(lane)
         if site is None:  # the site was left before this load started
             return
         try:
@@ -234,12 +235,12 @@ class AsyncGate(Engine):
             answer = await asyncio.wait_for(fetch, SETTINGS_TIMEOUT)  # 3 s in all, however slowly it arrives
             self.take_settings(answer.status_code, json_body(answer.content), generation, site)
         except Exception as error:
-            self.tried_settings(generation)
+            self.tried_settings(generation, site)
             self.report(error)  # keep the last good settings, if any
 
-    def _enroll(self, host: str) -> None:
+    def _enroll(self, host: str, holder: Slot) -> None:
         """Reports a host when one is due (SPEC.md, section 11), in a task of its own."""
-        target = self.enroll_target(host)
+        target = self.enroll_target(host, holder)
         if target is not None:
             task = self._spawn(self._enroll_call(target))
             if self._first_enroll is None:
@@ -262,9 +263,11 @@ class AsyncGate(Engine):
     async def _send_captures(self) -> None:
         assert self._captures is not None
         while not self._captures.empty():
-            payload = self._captures.get_nowait()
+            payload, site = self._captures.get_nowait()
             try:
-                url, data, headers = self.signed_post("captures", payload)
+                if site is None:
+                    continue
+                url, data, headers = self.signed_post("captures", payload, site)
                 request = self.http.post(url, content=data, headers=headers, timeout=CAPTURE_TIMEOUT)
                 await asyncio.wait_for(request, CAPTURE_TIMEOUT)
             except Exception as error:
