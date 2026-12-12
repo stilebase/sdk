@@ -41,6 +41,17 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
 
 ## Both SDKs
 
+- **A paid answer keeps the site's own `Cache-Control`** (in-app gates). Behind a CDN that caches pages, a paid
+  answer with its receipt could be served from the cache to other agents. SPEC section 12 makes a proxy gate send
+  paid answers `private, no-store` and forbids a page cache in front of it; an in-app gate does neither yet.
+  *Waits:* it changes what every live site sends; a release of its own, with the README's CDN advice.
+- **IPv4 trusted proxies accept any range down to `/8`**, public ones included (`52.0.0.0/8`). IPv6 is split into
+  private (`/8`) and public (`/32`). *Waits:* the right IPv4 limit for public ranges (owners' load balancers come in
+  ranges of many sizes); a too-wide range is already reported when it's left out.
+- **The IP header is read whoever connects** (in-app gates), even with trusted proxies set: an app reachable directly
+  takes the header from anyone. A proxy gate reads it only from a trusted peer (SPEC section 12). *Waits:* the
+  adapters know the peer, but owners behind a platform's proxy (Heroku, Render) don't know its address; an option,
+  not the default.
 - **Releases: check that Stilebase serves the version's calls** (priority: medium). A gate whose calls fail lets
   everyone through, so a version published before Stilebase's production API (`https://stilebase.com`, the SDKs'
   default) serves its calls would let every agent read free, and sites would log errors that don't say why (a missing

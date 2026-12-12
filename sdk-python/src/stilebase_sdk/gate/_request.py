@@ -4,9 +4,10 @@ address"). The gate decides nothing from it: it forwards it to Stilebase."""
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 # What JavaScript's String.prototype.trim() removes: both SDKs and the Worker read a header the same way.
@@ -89,36 +90,55 @@ def parse_ip(text: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address 
         return None
 
 
-def parse_networks(given: str | Sequence[str] | None) -> tuple[Network, ...]:
+def parse_networks(given: str | Sequence[str] | None, ignored: list[str] | None = None) -> tuple[Network, ...]:
     """Trusted proxies from a list (a sequence, or a string of entries separated by commas or spaces); entries that
     aren't an address or a range ("10.0.0.0/8", "fd00::/8"), or are too wide (IPv4 wider than /8, IPv6 than /32 or,
-    private, /8), are left out."""
+    private, /8), are left out, and added to `ignored`."""
     entries = re.split(r"[\s,]+", given) if isinstance(given, str) else list(given or ())
     networks: list[Network] = []
     for entry in entries:
-        if not isinstance(entry, str) or not entry.strip():
+        if not isinstance(entry, str):
+            if ignored is not None:
+                ignored.append(str(entry))
             continue
-        address, *rest = entry.strip().split("/")
-        ip = parse_ip(address)
-        if ip is None or len(rest) > 1 or (rest and not re.fullmatch(r"0|[1-9]\d{0,2}", rest[0])):
+        if not entry.strip():
             continue
-        # an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
-        mapped = ip.version == 4 and ":" in address
-        bits = int(rest[0]) - (96 if mapped else 0) if rest else ip.max_prefixlen
-        if not 0 <= bits <= ip.max_prefixlen:
-            continue
-        network = ipaddress.ip_network(f"{ip}/{bits}", strict=False)
-        # Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
-        private = isinstance(network, ipaddress.IPv6Network) and bits >= 7 and ip in _ULA
-        if bits < (8 if ip.version == 4 or private else 32):
-            continue
-        networks.append(network)
+        network = _parse_network(entry.strip())
+        if network is not None:
+            networks.append(network)
+        elif ignored is not None:
+            ignored.append(entry.strip())
     return tuple(networks)
 
 
-def trusted_proxies(given: str | Sequence[str] | None) -> tuple[Network, ...]:
-    """Trusted proxies (the ip_header walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES."""
-    return parse_networks(given if given is not None else os.environ.get("STILEBASE_TRUSTED_PROXIES"))
+def _parse_network(entry: str) -> Network | None:
+    address, *rest = entry.split("/")
+    ip = parse_ip(address)
+    if ip is None or len(rest) > 1 or (rest and not re.fullmatch(r"0|[1-9]\d{0,2}", rest[0])):
+        return None
+    # an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
+    mapped = ip.version == 4 and ":" in address
+    bits = int(rest[0]) - (96 if mapped else 0) if rest else ip.max_prefixlen
+    if not 0 <= bits <= ip.max_prefixlen:
+        return None
+    network = ipaddress.ip_network(f"{ip}/{bits}", strict=False)
+    # Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
+    private = isinstance(network, ipaddress.IPv6Network) and bits >= 7 and ip in _ULA
+    if bits < (8 if ip.version == 4 or private else 32):
+        return None
+    return network
+
+
+def trusted_proxies(given: str | Sequence[str] | None, report: Callable[[Exception], None] | None = None) -> tuple[Network, ...]:
+    """Trusted proxies (the ip_header walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES. Entries left
+    out are reported once."""
+    ignored: list[str] = []
+    networks = parse_networks(given if given is not None else os.environ.get("STILEBASE_TRUSTED_PROXIES"), ignored)
+    if ignored and report is not None:
+        why = "not an address or range, or too wide: IPv4 wider than /8, IPv6 than /32 or, private, /8"
+        listed = ", ".join(json.dumps(entry) for entry in ignored)
+        report(ValueError(f"STILEBASE_TRUSTED_PROXIES: ignored {listed} ({why})"))
+    return networks
 
 
 def _trusted(entry: str, networks: Sequence[Network]) -> bool:

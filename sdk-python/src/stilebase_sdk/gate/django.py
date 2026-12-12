@@ -35,8 +35,9 @@ class GateMiddleware:
         self.get_response = get_response
         options = dict(getattr(settings, "STILEBASE_GATE", {}))
         self.ip_header: str | None = options.pop("ip_header", None)
-        self.trusted = trusted_proxies(options.pop("trusted_proxies", None))
+        given = options.pop("trusted_proxies", None)
         self.gate = SyncGate(GateOptions(**options), adapter="django")
+        self.trusted = trusted_proxies(given, self.gate.report)
 
     def __call__(self, request: Any) -> Any:
         asked = self.request(request)

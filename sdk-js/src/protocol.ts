@@ -310,27 +310,37 @@ export function parseIp(text: string | null | undefined): { v6: boolean; value: 
 
 /** Trusted proxies from a list (an array, or a string of entries separated by commas or spaces); entries that aren't
  * an address or a range, or too wide (IPv4 wider than /8, IPv6 than /32 or, private, /8), are left out. */
-export function parseNetworks(given: string | readonly string[] | null | undefined): Network[] {
+export function parseNetworks(given: string | readonly string[] | null | undefined, ignored: string[] = []): Network[] {
   const entries = typeof given === "string" ? given.split(/[\s,]+/) : (given ?? []);
   const networks: Network[] = [];
   for (const entry of entries) {
-    if (typeof entry !== "string" || !entry.trim()) continue;
-    const [address, length, extra] = entry.trim().split("/");
-    const ip = parseIp(address);
-    if (!ip || extra !== undefined) continue;
-    if (length !== undefined && !/^(0|[1-9]\d{0,2})$/.test(length)) continue;
-    const width = ip.v6 ? 128 : 32;
-    // an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
-    const mapped = !ip.v6 && address!.includes(":");
-    const bits = length === undefined ? width : Number(length) - (mapped ? 96 : 0);
-    if (bits > width) continue;
-    const shift = BigInt(width - bits);
-    // Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
-    const floor = !ip.v6 ? 8 : bits >= 7 && ip.value >> 121n === ULA ? 8 : 32;
-    if (bits < floor) continue;
-    networks.push({ v6: ip.v6, base: (ip.value >> shift) << shift, bits });
+    if (typeof entry !== "string") {
+      ignored.push(String(entry));
+      continue;
+    }
+    if (!entry.trim()) continue;
+    const network = parseNetwork(entry.trim());
+    if (network) networks.push(network);
+    else ignored.push(entry.trim());
   }
   return networks;
+}
+
+function parseNetwork(entry: string): Network | null {
+  const [address, length, extra] = entry.split("/");
+  const ip = parseIp(address);
+  if (!ip || extra !== undefined) return null;
+  if (length !== undefined && !/^(0|[1-9]\d{0,2})$/.test(length)) return null;
+  const width = ip.v6 ? 128 : 32;
+  // an IPv4-mapped range (::ffff:10.0.0.0/104) is the IPv4 range under it (10.0.0.0/8)
+  const mapped = !ip.v6 && address!.includes(":");
+  const bits = length === undefined ? width : Number(length) - (mapped ? 96 : 0);
+  if (bits > width) return null;
+  const shift = BigInt(width - bits);
+  // Too wide would trust what the visitor writes: IPv4 /8 at most; IPv6 /32, or /8 inside its private fc00::/7.
+  const floor = !ip.v6 ? 8 : bits >= 7 && ip.value >> 121n === ULA ? 8 : 32;
+  if (bits < floor) return null;
+  return { v6: ip.v6, base: (ip.value >> shift) << shift, bits };
 }
 
 function trusted(address: string, networks: readonly Network[]): boolean {

@@ -30,7 +30,6 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
   let siteGate: Gate | null = null;
   let trusted: Network[] | null = null;
   return async (request: Request, ...rest: Rest): Promise<Response> => {
-    trusted ??= trustedProxies(options.trustedProxies, listFromEnv(rest[0], "STILEBASE_TRUSTED_PROXIES"));
     // Workers have no process.env: the key, the API and the switch come from the Worker's env on first use.
     siteGate ??= createGate(
       {
@@ -44,6 +43,7 @@ export function withGate<Rest extends unknown[]>(handler: Handler<Rest>, options
       "fetch",
     );
     const gate = siteGate;
+    trusted ??= trustedProxies(options.trustedProxies, listFromEnv(rest[0], "STILEBASE_TRUSTED_PROXIES"), gate);
     const ctx = rest[1] as { waitUntil?: (task: Promise<unknown>) => void } | undefined;
     const waitUntil: WaitUntil | undefined = typeof ctx?.waitUntil === "function" ? (task) => ctx.waitUntil!(task) : undefined;
     const decision = await gate.check(gateRequest(request, options, rest, trusted), waitUntil);

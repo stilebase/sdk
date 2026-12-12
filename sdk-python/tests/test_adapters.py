@@ -169,6 +169,17 @@ def test_wsgi_and_django_read_trusted_proxies() -> None:
 
     chain = "20.15.240.70, 198.51.100.9, 10.0.0.5"
     stilebase = FakeStilebase()
+    errors: list[str] = []
+    WsgiGate(
+        lambda environ, start_response: [],
+        trusted_proxies="10.0.0.0/8, 10.0.0.0/33",
+        key=KEY,
+        on_error=lambda e: errors.append(str(e)),
+    )
+    assert [e for e in errors if e.startswith("STILEBASE_TRUSTED_PROXIES")] == [
+        'STILEBASE_TRUSTED_PROXIES: ignored "10.0.0.0/33" (not an address or range, or too wide: IPv4 wider than /8, IPv6'
+        " than /32 or, private, /8)"
+    ]
     wsgi = WsgiGate(
         lambda environ, start_response: (start_response("200 OK", []), [b"ok"])[1],
         ip_header="x-forwarded-for",

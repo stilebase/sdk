@@ -177,6 +177,17 @@ describe("express", () => {
     expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
   });
 
+  it("reports the trusted proxies it leaves out, once", async () => {
+    const errors: string[] = [];
+    await fetch(`${await site({ ipHeader: "x-forwarded-for", trustedProxies: "10.0.0.0/8, 127.0.0.1/33 2600::/8", onError: (e: Error) => errors.push(e.message) })}/listings`, {
+      headers: { ...GPTBOT, "x-forwarded-for": "198.51.100.9, 10.0.0.5" },
+    });
+    expect(errors.filter((m) => m.startsWith("STILEBASE_TRUSTED_PROXIES"))).toEqual([
+      'STILEBASE_TRUSTED_PROXIES: ignored "127.0.0.1/33", "2600::/8" (not an address or range, or too wide: IPv4 wider than /8, IPv6 than /32 or, private, /8)',
+    ]);
+    expect(stilebase.to(DECIDE)[0]!.body!.client_ip).toBe("198.51.100.9");
+  });
+
   it("reads STILEBASE_TRUSTED_PROXIES and CloudFront-Viewer-Address", async () => {
     process.env.STILEBASE_TRUSTED_PROXIES = "10.0.0.0/8 127.0.0.1";
     try {

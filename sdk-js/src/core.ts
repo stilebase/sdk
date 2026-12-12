@@ -127,6 +127,8 @@ export interface Gate {
   tooLarge(): Respond;
   /** Send a captured answer in the background (one at a time; dropped when too many wait or it fails). */
   capture(capture: Capture, answer: CapturedAnswer, waitUntil?: WaitUntil): void;
+  /** Report a problem the way the gate reports its own (onError, else a console warning at most once a minute). */
+  report(error: unknown): void;
 }
 
 /** A gate for your site. Adapters (express, fetch) wrap it; use it directly for anything else. */
@@ -761,7 +763,7 @@ class SiteGate implements Gate {
     if (waitUntil) waitUntil(quiet);
   }
 
-  private report(error: unknown): void {
+  report(error: unknown): void {
     const err = error instanceof Error ? error : new Error(String(error));
     try {
       if (this.options.onError) return this.options.onError(err);
@@ -800,8 +802,14 @@ export function addressOf(value: unknown): string | null {
 }
 
 /** Trusted proxies (the ipHeader walk, SPEC.md section 4): the option, else STILEBASE_TRUSTED_PROXIES. */
-export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string | readonly string[]): Network[] {
-  return parseNetworks(given ?? fromEnv ?? env("STILEBASE_TRUSTED_PROXIES"));
+export function trustedProxies(given: string | readonly string[] | undefined, fromEnv?: string | readonly string[], gate?: Gate): Network[] {
+  const ignored: string[] = [];
+  const networks = parseNetworks(given ?? fromEnv ?? env("STILEBASE_TRUSTED_PROXIES"), ignored);
+  if (ignored.length) {
+    const why = "not an address or range, or too wide: IPv4 wider than /8, IPv6 than /32 or, private, /8";
+    gate?.report(new Error(`STILEBASE_TRUSTED_PROXIES: ignored ${ignored.map((e) => JSON.stringify(e)).join(", ")} (${why})`));
+  }
+  return networks;
 }
 
 /** Releases an answer's body the gate doesn't read (on Node an unread body holds its connection). */

@@ -71,7 +71,6 @@ class GateMiddleware:
         # Explicit keywords, not **options: type checkers then accept the class in add_middleware (Starlette).
         self.app = app
         self.ip_header = ip_header
-        self.trusted = trusted_proxies_of(trusted_proxies)
         self.client_ip = client_ip
         options = GateOptions(
             key=key,
@@ -84,6 +83,7 @@ class GateMiddleware:
             transport=transport,
         )
         self.gate = AsyncGate(options, adapter="asgi")
+        self.trusted = trusted_proxies_of(trusted_proxies, self.gate.report)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":

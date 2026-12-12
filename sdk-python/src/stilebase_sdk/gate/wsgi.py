@@ -44,9 +44,9 @@ class GateMiddleware:
     ) -> None:
         self.app = app
         self.ip_header = ip_header
-        self.trusted = trusted_proxies_of(trusted_proxies)
         self.client_ip = client_ip
         self.gate = SyncGate(GateOptions(**options), adapter="wsgi")
+        self.trusted = trusted_proxies_of(trusted_proxies, self.gate.report)
 
     def __call__(self, environ: dict[str, Any], start_response: StartResponse) -> Iterable[bytes]:
         request = request_from_environ(environ, self.ip_header, self.client_ip, self.trusted)

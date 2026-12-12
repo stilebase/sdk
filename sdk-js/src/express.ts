@@ -35,7 +35,7 @@ export interface ExpressGateOptions extends GateOptions {
 /** Express middleware: Stilebase decides each request; a payment is settled once your route answered. */
 export function gate(options: ExpressGateOptions = {}) {
   const siteGate = createGate(options, "express");
-  const trusted = trustedProxies(options.trustedProxies);
+  const trusted = trustedProxies(options.trustedProxies, undefined, siteGate);
   return function stilebaseGate(req: ExpressRequest, res: ExpressResponse, next: (error?: unknown) => void): void {
     const request = gateRequest(req, options, trusted);
     const paying = paymentOf(request) !== null;
