@@ -49,6 +49,7 @@ CAPTURE_TIMEOUT = 10.0
 ENROLL_EVERY = 10.0  # at most one enroll call this often
 MAX_HOSTS = 8  # hosts kept while the key has no primary, the least often seen out
 MAX_DROPPED = 64  # dropped hosts whose wait is kept, should they come back
+CAPTURE_SITES = 256  # captures asked for whose site is kept until they're sent
 
 logger = logging.getLogger("stilebase_sdk.gate")
 
@@ -176,7 +177,6 @@ class Capture:
 
     token: str
     max_bytes: int
-    site: tuple[str, str] | None = field(default=None, repr=False, compare=False)  # the site that asked for it
 
 
 @dataclass(frozen=True)
@@ -642,6 +642,8 @@ class Engine:
         self._site_lock = threading.Lock()  # a move to another site, and applying settings, one at a time
         self._enroll_lock = threading.Lock()
         self.lanes: dict[str, Lane] = {}  # gateway id -> what's kept for it
+        # capture token -> the site that asked for it (never on the Capture, which a site may log), the last few
+        self._capture_sites: OrderedDict[str, tuple[str, str]] = OrderedDict()
         self._lanes_made = 0
         self.primary = Slot(None)  # decides requests without a listed domain, unless STILEBASE_DOMAIN is set
         self.listed: dict[str, Slot] = {}  # listed domain -> its slot, in the list's order
@@ -651,7 +653,8 @@ class Engine:
         self.domain = bare_domain(domain) if self.install and domain.strip() else None
         given: str | Sequence[str] = options.domains if options.domains is not None else os.environ.get("STILEBASE_DOMAINS", "")
         chosen, ignored = parse_domains(given) if self.install else ([], 0)
-        names = parse_domains([self.domain, *chosen])[0] if self.domain else chosen
+        names, dropped = parse_domains([self.domain, *chosen]) if self.domain else (chosen, 0)
+        ignored += dropped  # STILEBASE_DOMAIN first can push the 50th out
         self.sent_domains: list[str] | None = names if chosen else None  # what enroll calls carry
         for name in names:
             self.listed[name] = Slot(name)
@@ -916,6 +919,8 @@ class Engine:
         then decides its own request only)."""
         old = holder.site
         holder.site = site
+        if (old[0] if old else None) != (site[0] if site else None):
+            holder.refused_for = None  # another gateway: its refusals are followed
         if site is not None:
             lane = self.lanes.get(site[0])
             if lane is None:
@@ -1022,6 +1027,11 @@ class Engine:
             finally:
                 lane.settings_at = self.options.clock()
 
+    def capture_site(self, order: Capture) -> tuple[str, str] | None:
+        """The site that asked for a capture; one the gate didn't hand out: the default site's."""
+        with self._site_lock:
+            return self._capture_sites.pop(order.token, None) or self.site
+
     def settings_of(self, site: tuple[str, str] | None) -> Settings | None:
         """The settings kept for a site's gateway, if any (a hold settled after its site was left: none)."""
         lane = self.lanes.get(site[0]) if site else self.lane_of(self.fallback)
@@ -1091,8 +1101,11 @@ class Engine:
         if isinstance(decision, Pass):
             decided_for = site or (lane.site if lane else None)
             capture = decision.capture if asking is not None else None
-            if capture is not None:
-                capture = Capture(capture.token, capture.max_bytes, decided_for)
+            if capture is not None and decided_for is not None:
+                with self._site_lock:
+                    self._capture_sites[capture.token] = decided_for
+                    while len(self._capture_sites) > CAPTURE_SITES:
+                        self._capture_sites.popitem(last=False)
             hold = None
             if decision.hold is not None:
                 # the settings cap any hold; the site it was decided for settles it

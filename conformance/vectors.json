@@ -1677,7 +1677,7 @@
       }
     },
     {
-      "why": "a twin's entry serves the listed domain; the exact one wins",
+      "why": "only the listed domain's own entry, never its twin's",
       "domains": [
         "a.com",
         "www.b.com"
@@ -1704,8 +1704,7 @@
         ]
       },
       "sites": {
-        "a.com": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
-        "www.b.com": "c9f0f895-fb98-4b91-9f7a-3d0e6b2a4c11"
+        "a.com": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01"
       }
     },
     {

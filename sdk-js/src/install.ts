@@ -128,9 +128,10 @@ export function readEnrollAnswer(document: unknown): EnrollAnswer {
   return { primary: primaryOf(document.primary), own: document.status === "ready" ? siteOf(document) : null, sites, askAgainSeconds, readable: true };
 }
 
-/** A listed domain's site in an answer's `sites`: the entry for the domain, else the one for its twin. */
+/** A listed domain's site in an answer's `sites`: the entry for that very domain. A twin's entry is never taken: the
+ * domain may have a site of its own this key hasn't proved yet; its own enroll call says (`ready`). */
 export function siteFor(sites: readonly EnrollSite[], domain: string): EnrollSite | null {
-  return sites.find((site) => site.host === domain) ?? sites.find((site) => site.host === twin(domain)) ?? null;
+  return sites.find((site) => site.host === domain) ?? null;
 }
 
 function siteOf(value: Record<string, unknown>): EnrollAnswer["own"] {

@@ -125,7 +125,7 @@ class SyncGate(Engine):
         CAPTURE_QUEUE waiting, the rest and any failure dropped."""
         try:
             payload = capture_body(order.token, status, headers, copy.body, copy.size, copy.truncated, ttfb_ms)
-            self._captures.put_nowait((payload, order.site or self.site))  # the site that asked for it
+            self._captures.put_nowait((payload, self.capture_site(order)))  # the site that asked for it
             with self._state:
                 if self._capturing:
                     return

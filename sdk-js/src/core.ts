@@ -235,7 +235,9 @@ class SiteGate implements Gate {
     this.domain = this.install && domain.trim() ? bareDomain(domain) : null;
     const value = options.domains ?? env("STILEBASE_DOMAINS") ?? "";
     const chosen = this.install ? parseDomains(value) : { domains: [], ignored: 0 };
-    const listed = this.domain ? parseDomains([this.domain, ...chosen.domains]).domains : chosen.domains;
+    const combined = this.domain ? parseDomains([this.domain, ...chosen.domains]) : chosen;
+    const listed = combined.domains;
+    const ignored = chosen.ignored + (this.domain ? combined.ignored : 0); // STILEBASE_DOMAIN first can push the 50th out
     if (chosen.domains.length) this.sentDomains = listed;
     for (const name of listed) {
       this.names.push(name);
@@ -256,8 +258,8 @@ class SiteGate implements Gate {
     if (this.install && domain.trim() && !this.domain && !this.disabled) {
       this.report(new Error("STILEBASE_DOMAIN isn't a bare domain (like example.com): each request's host is reported instead"));
     }
-    if (chosen.ignored && !this.disabled) {
-      this.report(new Error(`STILEBASE_DOMAINS: ${chosen.ignored} entries ignored (not bare domains like example.com, or past the 50th)`));
+    if (ignored && !this.disabled) {
+      this.report(new Error(`STILEBASE_DOMAINS: ${ignored} entries ignored (not bare domains like example.com, or past the 50th)`));
     }
   }
 
@@ -412,7 +414,10 @@ class SiteGate implements Gate {
 
   async settle(ticket: Ticket, delivery: { status: number; body: Uint8Array }): Promise<SettleDecision> {
     try {
-      const held = this.ticketSites.get(ticket);
+      // A ticket the gate didn't hand out (copied by an adapter): the default site's, as capture does.
+      const fallback = this.fallback().site;
+      const lane = fallback ? this.lanes.get(fallback.gatewayId) : undefined;
+      const held = this.ticketSites.get(ticket) ?? (lane ? { lane, site: lane.site } : undefined);
       if (!held) return unknownPayment(UNKNOWN_RETRY_SECONDS);
       const site = held.site;
       const settings = held.lane.settings ?? defaultSettings(); // dropped meanwhile: the payment is still settled
@@ -679,6 +684,7 @@ class SiteGate implements Gate {
   private hold(holder: Slot, site: Site | null): void {
     const old = holder.site;
     holder.site = site;
+    if (old?.gatewayId !== site?.gatewayId) holder.refusedFor = null; // another gateway: its refusals are followed
     if (site) {
       const lane = this.lanes.get(site.gatewayId);
       if (!lane) this.lanes.set(site.gatewayId, new Lane(site));

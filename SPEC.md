@@ -312,7 +312,7 @@ The answer (`200`, conformance `enroll_answers`):
 | `reason` | With `waiting`, `failed` and `ignored`: why, in words for the owner |
 
 **Every request is decided with the primary** (`primary.site_key`, with `primary.gateway_id`), whatever its host: a
-request can't pick another of the account's sites by sending another `Host`. The host still goes to Stilebase with
+request can't pick another of the account's sites by sending another `Host` (except a listed domain's, below). The host still goes to Stilebase with
 each call (`request.host`, below), which records it.
 
 **With `STILEBASE_DOMAIN`, the gate serves that domain's own site instead:** it ignores `primary` and decides with
@@ -364,10 +364,11 @@ blocks and payments must never apply to each other's visitors.
   before: with `STILEBASE_DOMAIN`'s own site when it's set, else with the primary.
 - **Enrolling:** every enroll call carries the list (`"domains": ["a.com", "b.com"]`), and every answer carries
   `sites`: `[{"host", "gateway_id", "site_key"}]`, each a site of the key that a listed domain (or its twin) names and
-  that is live (conformance `enroll_answers`, `sites`). From each readable answer the gate takes, for each listed
-  domain, the entry whose `host` is that domain, else its twin; an entry that isn't an object with those three strings,
-  or whose `site_key` isn't one for its `gateway_id`, is skipped. A `ready` answer for a listed domain gives it that
-  site too. So one call teaches a new process every site it serves.
+  that is live (conformance `enroll_sites`). From each readable answer the gate takes, for each listed domain, the
+  entry whose `host` is that very domain, never its twin's (the domain may have a site of its own the key hasn't
+  proved yet: its own enroll call says, with `ready` and the site Stilebase picks for it); an entry that isn't an
+  object with those three strings, or whose `site_key` isn't one for its `gateway_id`, is skipped. A `ready` answer for
+  a listed domain gives it that site too. So one call teaches a new process every site it serves.
 - **A listed domain without a site** (not proved yet, archived, paused): its requests pass. The gate enrolls it with
   `"source": "domain"` (the owner named it) when it's due: listed domains without a site first (in the list's order,
   the request's own first), then those with one, then the hosts of section 11 above; still one call at a time, at
@@ -381,6 +382,9 @@ blocks and payments must never apply to each other's visitors.
   site never serves another, one site's failures never open another's breaker, and a held payment settles with the
   site that decided it. Domains (and the primary) that name the same gateway share them. A gateway no domain names any
   more is forgotten.
+- **The visitor's `Host` picks among the listed sites.** A visitor can send any listed domain's `Host`, so list only
+  domains that serve their own pages: domains serving the same pages make one site (its hosts), not several, or a
+  request for one's page could be priced, or passed, by another's rules.
 - **The first request** for a listed domain waits for the first enroll call and that site's settings, within the 3
   seconds of section 3 in all, as above.
 

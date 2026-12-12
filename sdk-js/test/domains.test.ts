@@ -194,3 +194,39 @@ describe("a gate with STILEBASE_DOMAINS", () => {
     expect(stilebase.to(ENROLL)).toHaveLength(0);
   });
 });
+
+describe("a gate with STILEBASE_DOMAINS (review)", () => {
+  it("warns when STILEBASE_DOMAIN pushes the 50th listed domain out", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => `s${i}.com`).join(",");
+    const g = gate({ domain: "main.com", domains: many });
+    await g.check(at("main.com"));
+    expect(errors).toContain("STILEBASE_DOMAINS: 1 entries ignored (not bare domains like example.com, or past the 50th)");
+  });
+
+  it("follows a new refusal of a key after leaving its gateway and coming back to it", () => {
+    type Inner = {
+      adopt(slot: unknown, named: { host: string; gatewayId: string; secret: string; siteKey: string }): void;
+      refused(site: { gatewayId: string; secret: string }): void;
+      primary: { askAt: number; site: { gatewayId: string; secret: string } | null };
+    };
+    const g = gate() as unknown as Inner;
+    const siteG = { host: "a.com", gatewayId: GATEWAY_ID, secret: "sbsec_g", siteKey: "k" };
+    const siteH = { host: "a.com", gatewayId: B, secret: "sbsec_h", siteKey: "k" };
+    g.adopt(g.primary, siteG);
+    g.refused(g.primary.site!);
+    g.adopt(g.primary, siteH);
+    g.adopt(g.primary, siteG); // back, with the same key
+    g.primary.askAt = 1e15;
+    g.refused(g.primary.site!);
+    expect(g.primary.askAt).toBe(0); // followed: enrolled again at once
+  });
+
+  it("settles a ticket the gate didn't hand out with the default site, as before", async () => {
+    stilebase.decide = () => ({ status: 200, body: { action: "pass", settle_after: { max_bytes: 1000 } } });
+    const g = createGate({ key: KEY, apiUrl: API, fetch, now: () => now, onError: () => undefined });
+    const decision = await g.check(at("a.com", "/paid", PAID));
+    if (decision.action !== "hold") throw new Error("not held");
+    const settled = await g.settle({ ...decision.ticket }, { status: 200, body: new Uint8Array() });
+    expect(settled.action).toBe("send");
+  });
+});

@@ -3,16 +3,19 @@ gates against a fake Stilebase serving two gateways."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any
 
 import pytest
 
 from stilebase_sdk.gate import GateOptions, Pass, Respond, SyncGate
-from stilebase_sdk.gate._install import listed_domain, parse_domains, read_enroll_answer, site_for
+from stilebase_sdk.gate._core import Capture
+from stilebase_sdk.gate._install import Primary, listed_domain, parse_domains, read_enroll_answer, site_for
 from tests.fake_stilebase import (
     API,
     GATEWAY_ID,
     GPTBOT,
+    INSTALL_KEY,
     KEY,
     PAYMENT,
     REMEMBER,
@@ -187,3 +190,32 @@ def test_is_ignored_with_a_site_key() -> None:
     gate.check(at("b.com", "/", GPTBOT))
     assert len(to_a(stilebase, "decide")) == 1 and not to_b(stilebase, "decide") and not stilebase.to("enroll")
     gate.close()
+
+
+# Review findings
+
+
+def test_warns_when_stilebase_domain_pushes_the_50th_listed_domain_out() -> None:
+    errors: list[Exception] = []
+    many = ",".join(f"s{i}.com" for i in range(50))
+    SyncGate(GateOptions(key=INSTALL_KEY, domain="main.com", domains=many, api_url=API, on_error=errors.append)).close()
+    assert [str(e) for e in errors] == [
+        "STILEBASE_DOMAINS: 1 entries ignored (not bare domains like example.com, or past the 50th)"
+    ]
+
+
+def test_follows_a_new_refusal_after_leaving_a_gateway_and_coming_back() -> None:
+    gate = SyncGate(GateOptions(key=INSTALL_KEY, api_url=API, on_error=lambda _: None))
+    g = Primary("a.com", GATEWAY_ID, "sbsec_g", KEY)
+    gate.adopt(g)
+    gate.refused(gate.site)
+    gate.adopt(Primary("a.com", B, SECRET_B, KEY_B))
+    gate.adopt(g)  # back, with the same key
+    gate.primary_ask_at = 1e15
+    gate.refused(gate.site)
+    assert gate.primary_ask_at == 0.0  # followed: enrolled again at once
+    gate.close()
+
+
+def test_a_capture_never_carries_the_site_key() -> None:
+    assert [f.name for f in dataclasses.fields(Capture)] == ["token", "max_bytes"]

@@ -156,8 +156,9 @@ def read_enroll_answer(document: Any) -> EnrollAnswer:
 
 
 def site_for(sites: Sequence[Primary], domain: str) -> Primary | None:
-    """A listed domain's site in an answer's `sites`: the entry for the domain, else the one for its twin."""
-    return next((s for s in sites if s.host == domain), None) or next((s for s in sites if s.host == twin(domain)), None)
+    """A listed domain's site in an answer's `sites`: the entry for that very domain. A twin's entry is never taken: the
+    domain may have a site of its own this key hasn't proved yet; its own enroll call says (`ready`)."""
+    return next((s for s in sites if s.host == domain), None)
 
 
 def _primary(value: Any) -> Primary | None:
