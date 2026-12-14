@@ -33,6 +33,25 @@ case, which Stilebase only asks for from AgentView's continuous mode; until then
 
 ## Both SDKs
 
+- **A shared cache, such as Redis, for gates on several processes or servers** (added December 14, 2026). Today a
+  gate keeps its state in its own memory (SPEC.md section 6): the remembered passes (`cache_max_entries`), the
+  settings, the breaker and the decisions in flight. A site that runs several processes (Node cluster, several
+  gunicorn or uvicorn workers, several servers behind a load balancer) keeps one copy in each, and a serverless one
+  (Lambda, Workers) loses it between invocations. So a visitor's remembered pass on one process isn't seen by the
+  next: more requests ask Stilebase (`decide`), people wait longer, and Stilebase gets more calls as a site scales
+  out. Wanted: an optional store in the gate's options (get, and set with a time to live), memory by default, with a
+  Redis adapter in each SDK (node-redis or ioredis; redis-py, async and sync), and the store in SPEC.md and the
+  conformance cases. What the design has to settle:
+  - What goes in the store: the remembered passes first; maybe the settings; the breaker and the decisions in flight
+    probably stay per process.
+  - A store that fails or is slow never blocks a request and never lets an agent in free: a short budget, then the
+    gate goes on as without it (memory, or asking Stilebase).
+  - Keys carry the site, so a gate that moves to another site (SPEC.md section 11) never reads the old site's
+    passes; the remember key is already a SHA-256 hash, so no visitor's address or user agent is stored in clear.
+  - Cloudflare Workers have no Redis client: KV, the Cache API or a Durable Object, and whether KV's delay is
+    acceptable for a pass.
+  *Waits:* not scheduled; one process per site covers the first installs.
+
 - **Several sites per gate with an install key** (0.3.x). 0.3 serves one primary site per gate: a gate that serves
   more domains (`STILEBASE_DOMAINS`) would enroll each and pick the site key by the request's host. *Waits:* deferred
   when 0.3 was planned (December 10, 2026); one site per gate covers the first installs.
