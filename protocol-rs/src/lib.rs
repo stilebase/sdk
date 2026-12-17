@@ -17,6 +17,10 @@
 //! Pattern: a pure core. Nothing here reads a clock, the network or the environment; callers pass the time and the
 //! nonces in. Secrets never appear in `Debug` output.
 
+#![no_std]
+
+extern crate alloc;
+
 pub mod address;
 pub mod answer;
 pub mod challenge;

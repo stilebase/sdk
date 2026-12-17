@@ -1,6 +1,7 @@
 //! Small normalizations of what a gate reports: the visitor's address and the host (SPEC.md sections 4 and 11).
 
 use crate::json::trim_js;
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 
 /// The visitor's address as Stilebase expects it: trimmed, an IPv4-mapped IPv6 address (`::ffff:8.8.8.8`, how
 /// dual-stack servers report IPv4 visitors) as plain IPv4; `None` when nothing is left.

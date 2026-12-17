@@ -7,8 +7,9 @@
 use crate::error::DocumentError;
 use crate::headers::acceptable;
 use crate::json::{integral, object, positive, string_map};
+use alloc::collections::BTreeMap;
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
 
 /// `retry_after` when the answer's is not an integer from 1 to 3600.
 pub const DEFAULT_RETRY_AFTER: u64 = 5;
@@ -30,9 +31,9 @@ pub struct Capture {
     pub max_bytes: u64,
 }
 
-impl std::fmt::Debug for Capture {
+impl core::fmt::Debug for Capture {
     /// Never shows the token: it authorises the copy.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Capture")
             .field("max_bytes", &self.max_bytes)
             .finish_non_exhaustive()

@@ -1,5 +1,6 @@
 //! HMAC-SHA256 without a fallible constructor: HMAC accepts a key of any length, so the key block is built here.
 
+use alloc::string::String;
 use hmac::digest::generic_array::GenericArray;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};

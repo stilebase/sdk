@@ -1,5 +1,6 @@
 //! Reading JSON the way SPEC.md says: loosely typed fields fall back, never fail.
 
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use serde_json::{Map, Value};
 
 /// The largest integer a JSON number can carry without losing precision in JavaScript.
@@ -15,13 +16,20 @@ pub(crate) fn integral(value: &Value) -> Option<i64> {
         return Some(i64::MAX);
     }
     let f = number.as_f64()?;
-    if f.is_finite() && f.fract() == 0.0 && f.abs() <= SAFE_INTEGER {
-        format!("{f:.0}").parse().ok()
-    } else if f.is_finite() && f.fract() == 0.0 {
-        Some(if f > 0.0 { i64::MAX } else { i64::MIN })
-    } else {
-        None
+    if !f.is_finite() || has_fraction(f) {
+        return None;
     }
+    if f > -SAFE_INTEGER && f < SAFE_INTEGER {
+        format!("{f}").parse().ok()
+    } else {
+        Some(if f > 0.0 { i64::MAX } else { i64::MIN })
+    }
+}
+
+/// Whether a finite float has a fractional part. `Display` never uses an exponent, so a fraction shows as a `.`: this
+/// needs no floating-point maths, which `core` does not have.
+pub(crate) fn has_fraction(f: f64) -> bool {
+    format!("{f}").contains('.')
 }
 
 /// A positive integer, or `None`.

@@ -5,7 +5,8 @@
 
 use crate::error::KeyError;
 use crate::json::trim_js;
-use std::fmt;
+use alloc::{borrow::ToOwned, format, string::String};
+use core::fmt;
 
 /// What a site key starts with.
 pub const SITE_KEY_PREFIX: &str = "sbk_";

@@ -5,6 +5,7 @@
 //! its default. Fields this version does not know are ignored.
 
 use crate::json::{integral, object, positive, string_list};
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use serde::Serialize;
 use serde_json::Value;
 

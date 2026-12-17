@@ -3,6 +3,7 @@
 use crate::error::DocumentError;
 use crate::json::{integral, object, trim_js};
 use crate::keys::parse_site_key;
+use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -66,9 +67,9 @@ pub struct Site {
     pub site_key: String,
 }
 
-impl std::fmt::Debug for Site {
+impl core::fmt::Debug for Site {
     /// Never shows the site key: it holds the signing secret.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Site")
             .field("host", &self.host)
             .field("gateway_id", &self.gateway_id)
@@ -146,15 +147,20 @@ fn ask_again(retry: Option<&Value>) -> u64 {
     }
     match value.as_f64() {
         Some(f) if f.is_finite() => {
-            let up = f.ceil();
-            if up <= 30.0 {
+            // ceil(f) <= 30 exactly when f <= 30, and >= 86400 exactly when f > 86399.
+            if f <= 30.0 {
                 MIN_RETRY_SECONDS
-            } else if up >= 86_400.0 {
+            } else if f > 86_399.0 {
                 MAX_RETRY_SECONDS
             } else {
-                format!("{up:.0}")
-                    .parse()
-                    .unwrap_or(UNREADABLE_RETRY_SECONDS)
+                // Display never uses an exponent: a fraction shows as a '.', and the next whole second is the ceiling.
+                let text = format!("{f}");
+                let (whole, fraction) = text
+                    .split_once('.')
+                    .map_or((text.as_str(), false), |(w, _)| (w, true));
+                whole
+                    .parse::<u64>()
+                    .map_or(UNREADABLE_RETRY_SECONDS, |w| w + u64::from(fraction))
             }
         }
         _ => UNREADABLE_RETRY_SECONDS,

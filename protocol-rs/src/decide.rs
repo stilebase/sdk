@@ -18,9 +18,15 @@ use crate::address::normalize_ip;
 use crate::error::DocumentError;
 use crate::json::{integral, object, trim_js};
 use crate::settings::Settings;
+use alloc::collections::BTreeMap;
+use alloc::{
+    borrow::ToOwned,
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
 
 /// The most headers sent (SPEC.md section 6).
 pub const MAX_HEADERS: usize = 100;
@@ -164,7 +170,7 @@ pub fn decide_body(
         .collect();
     let stripped =
         |name: &str| ALWAYS_STRIPPED.contains(&name) || strip_list.iter().any(|s| s == name);
-    let mut cookies = std::collections::BTreeMap::new();
+    let mut cookies = alloc::collections::BTreeMap::new();
     let mut credentials = false;
     let mut headers = Vec::new();
     for (name, value) in request.headers {
@@ -217,9 +223,9 @@ pub fn decide_body(
     }
 }
 
-impl std::fmt::Debug for DecideBody {
+impl core::fmt::Debug for DecideBody {
     /// Shows header and cookie names, never their values: a payment, a pass cookie or a token travels in them.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         f.debug_struct("DecideBody")
             .field("request", &self.request)
@@ -230,9 +236,9 @@ impl std::fmt::Debug for DecideBody {
     }
 }
 
-impl std::fmt::Debug for VisitorRequest<'_> {
+impl core::fmt::Debug for VisitorRequest<'_> {
     /// Shows header names, never values (see [`DecideBody`]).
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         f.debug_struct("VisitorRequest")
             .field("method", &self.method)
@@ -242,9 +248,9 @@ impl std::fmt::Debug for VisitorRequest<'_> {
     }
 }
 
-impl std::fmt::Debug for RequestLine {
+impl core::fmt::Debug for RequestLine {
     /// Shows the path without its query: a token can ride in it.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RequestLine")
             .field("method", &self.method)
             .field("scheme", &self.scheme)
@@ -258,28 +264,62 @@ fn without_query(path: &str) -> &str {
     path.split_once('?').map_or(path, |(before, _)| before)
 }
 
-/// The first `limit` characters (characters, not bytes: the server cuts text the same way).
+/// The first `limit` characters (characters, not bytes).
 fn cut(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-fn text_or(value: Option<&Value>, limit: usize, default: &str) -> String {
-    value
-        .and_then(Value::as_str)
-        .map_or_else(|| default.to_owned(), |t| cut(t, limit))
+/// How a field of the wrong kind is met: `Lenient` treats it as absent, `Strict` is an error.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Lenient,
+    Strict,
 }
 
-fn text_option(value: Option<&Value>, limit: usize) -> Option<String> {
-    value.and_then(Value::as_str).map(|t| cut(t, limit))
+impl Mode {
+    /// A field of the wrong kind: absent when lenient, an error when strict.
+    fn wrong_kind<T>(self, field: &'static str) -> Result<Option<T>, DocumentError> {
+        match self {
+            Self::Lenient => Ok(None),
+            Self::Strict => Err(DocumentError::BadField(field)),
+        }
+    }
+
+    /// A `null`: a field left out where that is allowed (absent in both modes), the same as a wrong kind where it
+    /// is not (the method, the scheme).
+    fn null<T>(self, field: &'static str, allowed: bool) -> Result<Option<T>, DocumentError> {
+        if allowed {
+            Ok(None)
+        } else {
+            self.wrong_kind(field)
+        }
+    }
+
+    /// Text cut to `limit` characters; absent when missing; a `null` as `null_allowed` says; any other kind as
+    /// [`Mode::wrong_kind`].
+    fn text(
+        self,
+        map: &Map<String, Value>,
+        key: &'static str,
+        limit: usize,
+        null_allowed: bool,
+    ) -> Result<Option<String>, DocumentError> {
+        match map.get(key) {
+            None => Ok(None),
+            Some(Value::Null) => self.null(key, null_allowed),
+            Some(Value::String(text)) => Ok(Some(cut(text, limit))),
+            Some(_) => self.wrong_kind(key),
+        }
+    }
 }
 
 impl DecideBody {
     /// Reads a `decide` body the way a server must: leniently, never refusing what it could use.
     ///
     /// A `null` is a field left out; a missing method is `GET`, a missing scheme `https`; a value of the wrong
-    /// kind is treated as absent (a header entry that is not a pair of strings is skipped); long values and lists are
-    /// cut to the limits in the module's docs; fields not known are ignored. The one thing it needs is the request
-    /// line with a `path`.
+    /// kind is treated as absent (a header entry that is not a pair of strings is skipped, an address that is not one
+    /// is dropped); long values and lists are cut to the limits in the module's docs; fields not known are ignored.
+    /// The one thing it needs is the request line with a `path`.
     ///
     /// Cookies are kept in the document's key order only when the document keeps one; with more than
     /// [`MAX_COOKIES`] this crate keeps the first five by name (a gate sends only its settings' cookies).
@@ -288,77 +328,128 @@ impl DecideBody {
     /// [`DocumentError::NotAnObject`] when the document is not an object, and [`DocumentError::BadField`] when
     /// `request` or its `path` is missing or not of the right kind.
     pub fn read(document: &Value) -> Result<Self, DocumentError> {
+        Self::read_with(document, Mode::Lenient)
+    }
+
+    fn read_with(document: &Value, mode: Mode) -> Result<Self, DocumentError> {
         let map = document.as_object().ok_or(DocumentError::NotAnObject)?;
         let line = object(map.get("request")).ok_or(DocumentError::BadField("request"))?;
         let path = line
             .get("path")
             .and_then(Value::as_str)
             .ok_or(DocumentError::BadField("request.path"))?;
-        let client_ip = map
-            .get("client_ip")
-            .and_then(Value::as_str)
-            .filter(|ip| ip.chars().count() <= MAX_CLIENT_IP)
-            .map(str::to_owned);
+        let client_ip = mode
+            .text(map, "client_ip", usize::MAX, true)?
+            .as_deref()
+            .and_then(canonical_ip);
         Ok(Self {
             request: RequestLine {
-                method: text_or(line.get("method"), MAX_METHOD, "GET"),
-                scheme: text_or(line.get("scheme"), MAX_METHOD, "https"),
+                method: mode
+                    .text(line, "method", MAX_METHOD, false)?
+                    .unwrap_or_else(|| "GET".to_owned()),
+                scheme: mode
+                    .text(line, "scheme", MAX_METHOD, false)?
+                    .unwrap_or_else(|| "https".to_owned()),
                 path: cut(path, MAX_PATH),
-                host: text_option(line.get("host"), MAX_HOST),
+                host: mode.text(line, "host", MAX_HOST, true)?,
             },
             client_ip,
-            headers: read_headers(map.get("headers")),
-            cookies: read_cookies(map.get("cookies")),
-            credentials: map
-                .get("credentials")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            edge: object(map.get("edge")).map(|edge| Edge {
-                asn: edge
-                    .get("asn")
-                    .and_then(integral)
-                    .and_then(|n| u64::try_from(n).ok()),
-                http_protocol: text_option(edge.get("http_protocol"), MAX_HTTP_PROTOCOL),
-            }),
+            headers: read_headers(map.get("headers"), mode)?,
+            cookies: read_cookies(map.get("cookies"), mode)?,
+            credentials: match map.get("credentials") {
+                Some(Value::Bool(flag)) => *flag,
+                None => false,
+                Some(Value::Null) => mode.null::<bool>("credentials", true)?.unwrap_or(false),
+                Some(_) => mode.wrong_kind::<bool>("credentials")?.unwrap_or(false),
+            },
+            edge: read_edge(map.get("edge"), mode)?,
         })
     }
 
-    /// The request's payment header, as a gate and the server read it (see [`payment`]).
+    /// The request's payment header, as a gate reads it (see [`payment`]).
     #[must_use]
     pub fn payment(&self) -> Option<String> {
         payment(self)
     }
 }
 
-fn read_headers(value: Option<&Value>) -> Vec<(String, String)> {
-    let Some(list) = value.and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    list.iter()
-        .take(MAX_HEADERS)
-        .filter_map(|entry| {
-            let pair = entry.as_array().filter(|p| p.len() == 2)?;
-            Some((
-                cut(pair[0].as_str()?, MAX_HEADER_NAME),
-                cut(pair[1].as_str()?, MAX_HEADER_VALUE),
-            ))
-        })
-        .collect()
+/// The address as canonical text: trimmed, parsed as an IPv4 or IPv6 address, an IPv4-mapped IPv6 address as IPv4;
+/// `None` for anything that is not an address or is longer than [`MAX_CLIENT_IP`] characters.
+fn canonical_ip(text: &str) -> Option<String> {
+    if text.chars().count() > MAX_CLIENT_IP {
+        return None;
+    }
+    let address: core::net::IpAddr = text.trim().parse().ok()?;
+    Some(address.to_canonical().to_string())
 }
 
-fn read_cookies(value: Option<&Value>) -> BTreeMap<String, String> {
-    let empty = Map::new();
-    object(value)
-        .unwrap_or(&empty)
-        .iter()
-        .take(MAX_COOKIES)
-        .filter_map(|(name, content)| {
-            Some((
-                cut(name, MAX_HEADER_NAME),
-                cut(content.as_str()?, MAX_COOKIE_VALUE),
-            ))
-        })
-        .collect()
+fn read_edge(value: Option<&Value>, mode: Mode) -> Result<Option<Edge>, DocumentError> {
+    let edge = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(edge)) => edge,
+        Some(_) => return mode.wrong_kind("edge"),
+    };
+    let asn = match edge.get("asn") {
+        None | Some(Value::Null) => None,
+        Some(value) => match integral(value).and_then(|n| u64::try_from(n).ok()) {
+            Some(n) => Some(n),
+            None => mode.wrong_kind("edge.asn")?,
+        },
+    };
+    Ok(Some(Edge {
+        asn,
+        http_protocol: mode.text(edge, "http_protocol", MAX_HTTP_PROTOCOL, true)?,
+    }))
+}
+
+/// The first [`MAX_HEADERS`] entries of the list, each a pair of strings (cut); one that is not a pair is skipped
+/// when lenient and an error when strict.
+fn read_headers(value: Option<&Value>, mode: Mode) -> Result<Vec<(String, String)>, DocumentError> {
+    let list = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Ok(mode.wrong_kind("headers")?.unwrap_or_default()),
+    };
+    let mut headers = Vec::new();
+    for entry in list.iter().take(MAX_HEADERS) {
+        let pair = entry
+            .as_array()
+            .filter(|p| p.len() == 2)
+            .and_then(|p| Some((p[0].as_str()?, p[1].as_str()?)));
+        match pair {
+            Some((name, content)) => {
+                headers.push((cut(name, MAX_HEADER_NAME), cut(content, MAX_HEADER_VALUE)))
+            }
+            None => {
+                mode.wrong_kind::<()>("headers")?;
+            }
+        }
+    }
+    Ok(headers)
+}
+
+/// The first [`MAX_COOKIES`] cookies; a value that is not a string is skipped when lenient and an error when strict.
+fn read_cookies(
+    value: Option<&Value>,
+    mode: Mode,
+) -> Result<BTreeMap<String, String>, DocumentError> {
+    let map = match value {
+        None | Some(Value::Null) => return Ok(BTreeMap::new()),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Ok(mode.wrong_kind("cookies")?.unwrap_or_default()),
+    };
+    let mut cookies = BTreeMap::new();
+    for (name, content) in map.iter().take(MAX_COOKIES) {
+        match content.as_str() {
+            Some(text) => {
+                cookies.insert(cut(name, MAX_HEADER_NAME), cut(text, MAX_COOKIE_VALUE));
+            }
+            None => {
+                mode.wrong_kind::<()>("cookies")?;
+            }
+        }
+    }
+    Ok(cookies)
 }
 
 impl Delivery {
@@ -400,13 +491,15 @@ impl Delivery {
 }
 
 impl SettleBody {
-    /// Reads a `settle` body: the request as [`DecideBody::read` ](DecideBody::read) reads it, and the delivery as
-    /// [`Delivery::read`] does, strictly.
+    /// Reads a `settle` body: the request and the delivery both strictly: a field of the wrong
+    /// kind anywhere (a header entry that is not a pair of strings, cookies that are not an object, a method that is
+    /// not a text, an edge value of the wrong kind) is an error, because a settle that is refused charges nothing.
+    /// Limits cut as [`DecideBody::read`] cuts them.
     ///
     /// # Errors
     /// The decide part's or the delivery's error; a missing `delivery` is `BadField("delivery")`.
     pub fn read(document: &Value) -> Result<Self, DocumentError> {
-        let decide = DecideBody::read(document)?;
+        let decide = DecideBody::read_with(document, Mode::Strict)?;
         let delivery = document
             .get("delivery")
             .ok_or(DocumentError::BadField("delivery"))?;
@@ -423,11 +516,10 @@ const PAYMENT_HEADERS: [&str; 2] = ["payment-signature", "x-payment"];
 /// The request's payment: the value of `PAYMENT-SIGNATURE`, else the v1 `X-PAYMENT` (names in any case; a header
 /// sent on several lines is one value, its lines joined with `", "`). A header with an empty value is none.
 ///
-/// A value of only whitespace is the one input the implementations disagree on: the server and the Python SDK read it
-/// as no payment, the TypeScript SDK as one. This function reports it as a payment unless another header carries a
-/// real one (when in doubt a payment is reported, never missed: a request without one that is taken for one gets a
-/// 503 it can retry, a payment taken for none is lost). Repeated lines with an empty first line join into a
-/// non-empty value and are a payment, as in both SDKs and the server.
+/// Blank means only whitespace: Unicode `White_Space` and the separators U+001C to U+001F. A value of only
+/// whitespace is reported as a payment unless another header carries a real one: when in doubt a payment is reported,
+/// never missed (a request without one that is taken for one gets a 503 it can retry; a payment taken for none is
+/// lost). Repeated lines with an empty first line join into a non-empty value and are a payment.
 #[must_use]
 pub fn payment(body: &DecideBody) -> Option<String> {
     let joined = |name: &str| {
@@ -446,7 +538,13 @@ pub fn payment(body: &DecideBody) -> Option<String> {
         .collect();
     found
         .iter()
-        .find(|v| !v.trim().is_empty())
+        .find(|v| !is_blank(v))
         .or_else(|| found.first())
         .cloned()
+}
+
+/// Only whitespace: Unicode `White_Space` or U+001C to U+001F.
+fn is_blank(text: &str) -> bool {
+    text.chars()
+        .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }

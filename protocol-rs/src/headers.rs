@@ -1,6 +1,7 @@
 //! Which headers from Stilebase a gate may send (SPEC.md section 6, "Reading an answer").
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::{string::String, vec::Vec};
 
 /// Never taken from Stilebase: hop-by-hop headers (a server refuses or rewrites them) and the body's length (the
 /// gate sets the real one).

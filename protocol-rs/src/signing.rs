@@ -7,6 +7,10 @@
 use crate::error::SignatureError;
 use crate::keys::Secret;
 use crate::mac::{hmac_hex, hmac_matches, sha256_hex};
+use alloc::{
+    format,
+    string::{String, ToString},
+};
 
 /// The signature scheme's name, the first line of the canonical string and the signature's prefix.
 pub const SIGNATURE_VERSION: &str = "v2";
@@ -26,18 +30,18 @@ pub struct SignedHeaders {
     pub signature: String,
 }
 
-impl std::fmt::Debug for SignedHeaders {
+impl core::fmt::Debug for SignedHeaders {
     /// Never shows the signature: it is good for a replay within the window.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SignedHeaders")
             .field("timestamp", &self.timestamp)
             .finish_non_exhaustive()
     }
 }
 
-impl std::fmt::Debug for SignedCall<'_> {
+impl core::fmt::Debug for SignedCall<'_> {
     /// Never shows the signature.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("SignedCall")
             .field("method", &self.method)
             .field("path", &self.path)

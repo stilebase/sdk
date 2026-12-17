@@ -9,6 +9,7 @@
 
 use crate::keys::Secret;
 use crate::mac::{hmac_hex, hmac_matches};
+use alloc::{borrow::ToOwned, format, string::String};
 
 /// Header of Stilebase's collector.
 pub const HEADER_COLLECT: &str = "Stilebase-Collect";

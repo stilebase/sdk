@@ -11,6 +11,7 @@ use crate::error::SignatureError;
 use crate::keys::Secret;
 use crate::marks::{collector_nonce, probe_nonce};
 use crate::signing::{verify, SignedCall};
+use alloc::{string::String, vec, vec::Vec};
 
 /// The versions of one gateway's key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

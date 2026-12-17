@@ -7,6 +7,7 @@
 
 use crate::keys::Secret;
 use crate::mac::{hmac_hex, hmac_matches};
+use alloc::{format, string::String, vec::Vec};
 
 /// Where Stilebase asks.
 pub const PROOF_PATH: &str = "/.well-known/stilebase-verify.txt";
