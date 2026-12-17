@@ -1,4 +1,4 @@
-//! Runs `conformance/vectors.json`, the cases every gate and Stilebase's server agree on (the TypeScript and Python
+//! Runs `conformance/vectors.json`, the cases every gate and Stilebase agree on (the TypeScript and Python
 //! SDKs run the same file). The sections that describe a gate's own behaviour rather than a wire piece (remember
 //! keys, skipped paths, the address in a header, `answers_sent`, `proxy_answers`) belong to the gate, not this crate.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
@@ -229,7 +229,7 @@ fn decide_bodies() {
             "{}",
             case["name"]
         );
-        // What the server reads back is what the gate sent.
+        // What a reader gets back is what the gate sent.
         let again = stilebase_protocol::decide::DecideBody::read(&case["body"]).unwrap();
         assert_eq!(again, body, "{}", case["name"]);
     }

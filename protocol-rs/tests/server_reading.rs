@@ -111,16 +111,16 @@ fn long_values_and_lists_are_cut_at_the_limits_never_refused() {
     let long = read(&with_request(&json!({
         "headers": [["n".repeat(150), "v".repeat(20_000)]],
         "cookies": {"c".repeat(150): "v".repeat(900)},
-        "client_ip": "1".repeat(45),
+        "client_ip": "2001:0db8:0000:0000:0000:0000:0000:0001",
     })));
     assert_eq!(long.headers[0].0.len(), 100);
     assert_eq!(long.headers[0].1.len(), 16_384);
     let (name, value) = long.cookies.iter().next().unwrap();
     assert_eq!((name.len(), value.len()), (100, 512));
     assert_eq!(
-        long.client_ip.unwrap().len(),
-        45,
-        "exactly the limit is kept"
+        long.client_ip.unwrap(),
+        "2001:db8::1",
+        "a valid address is kept in canonical text"
     );
 }
 
@@ -222,12 +222,98 @@ fn a_delivery_is_checked_as_strictly_as_money_requires() {
 }
 
 #[test]
-fn the_settle_body_reads_its_request_leniently() {
+fn the_settle_body_reads_its_request_strictly_because_a_refused_settle_charges_nothing() {
     let sha = "b".repeat(64);
-    let mut document = delivery(json!(200), json!(1), json!(sha));
-    document["request"] = json!({"method": null, "path": "/p"});
-    let body = SettleBody::read(&document).unwrap();
-    assert_eq!(body.decide.request.method, "GET");
+    let with = |request: Value, extra: Value| {
+        let mut document = delivery(200, 1, sha.as_str());
+        document["request"] = request;
+        for (key, value) in extra.as_object().unwrap() {
+            document[key] = value.clone();
+        }
+        SettleBody::read(&document)
+    };
+    assert!(with(json!({"path": "/p"}), json!({})).is_ok());
+    for (request, extra, field) in [
+        (json!({"path": "/p", "method": 5}), json!({}), "method"),
+        (json!({"path": "/p", "method": null}), json!({}), "method"),
+        (json!({"path": "/p", "scheme": []}), json!({}), "scheme"),
+        (json!({"path": "/p", "host": 1}), json!({}), "host"),
+        (json!({"path": "/p"}), json!({"client_ip": 5}), "client_ip"),
+        (json!({"path": "/p"}), json!({"headers": "x"}), "headers"),
+        (
+            json!({"path": "/p"}),
+            json!({"headers": [["a"]]}),
+            "headers",
+        ),
+        (
+            json!({"path": "/p"}),
+            json!({"headers": [["a", 1]]}),
+            "headers",
+        ),
+        (json!({"path": "/p"}), json!({"cookies": [1]}), "cookies"),
+        (
+            json!({"path": "/p"}),
+            json!({"cookies": {"a": 1}}),
+            "cookies",
+        ),
+        (
+            json!({"path": "/p"}),
+            json!({"credentials": "yes"}),
+            "credentials",
+        ),
+        (json!({"path": "/p"}), json!({"edge": 3}), "edge"),
+        (
+            json!({"path": "/p"}),
+            json!({"edge": {"asn": "x"}}),
+            "edge.asn",
+        ),
+        (
+            json!({"path": "/p"}),
+            json!({"edge": {"http_protocol": 2}}),
+            "http_protocol",
+        ),
+    ] {
+        assert_eq!(
+            with(request, extra.clone()).err(),
+            Some(DocumentError::BadField(field)),
+            "{extra}"
+        );
+    }
+    // A null where a field may be left out is left out, and limits cut rather than refuse.
+    let ok = with(
+        json!({"path": "/p", "host": null}),
+        json!({"client_ip": null, "headers": null, "cookies": null, "credentials": null, "edge": null}),
+    )
+    .unwrap();
+    assert_eq!(ok.decide.request.method, "GET");
+    let cut = with(json!({"path": "/p", "method": "M".repeat(30)}), json!({})).unwrap();
+    assert_eq!(cut.decide.request.method.len(), 10);
+    // The decide reader stays lenient on the same input.
+    assert!(DecideBody::read(&json!({"request": {"path": "/p", "method": 5}})).is_ok());
+}
+
+#[test]
+fn the_visitor_address_is_kept_only_as_an_address_in_canonical_text() {
+    let ip = |value: Value| read(&with_request(&json!({"client_ip": value}))).client_ip;
+    for (given, kept) in [
+        ("203.0.113.7", Some("203.0.113.7")),
+        ("  203.0.113.7\n", Some("203.0.113.7")),
+        ("::ffff:8.8.8.8", Some("8.8.8.8")),
+        ("::FFFF:8.8.8.8", Some("8.8.8.8")),
+        ("2001:DB8:0:0:0:0:0:1", Some("2001:db8::1")),
+        ("2600:1f28:365:80bf::1", Some("2600:1f28:365:80bf::1")),
+        ("unknown", None),
+        ("", None),
+        ("203.0.113.07", None),
+        ("203.0.113", None),
+        ("203.0.113.256", None),
+        ("1.2.3.4:80", None),
+        ("1.2.3.4, 5.6.7.8", None),
+        ("fe80::1%eth0", None),
+    ] {
+        assert_eq!(ip(json!(given)).as_deref(), kept, "{given:?}");
+    }
+    assert_eq!(ip(json!(5)), None);
 }
 
 fn headers_body(headers: &[(&str, &str)]) -> DecideBody {
@@ -292,6 +378,34 @@ fn an_empty_header_is_none_and_a_blank_one_is_reported_unless_a_real_one_exists(
         .as_deref(),
         Some("real")
     );
+}
+
+#[test]
+fn the_separators_u001c_to_u001f_are_blank_like_any_whitespace() {
+    for blank in [
+        "\u{1c}",
+        "\u{1d}",
+        "\u{1e}",
+        "\u{1f}",
+        " \u{1f}\t",
+        "\u{a0}",
+        "\u{2003}",
+    ] {
+        assert_eq!(
+            payment(&headers_body(&[
+                ("payment-signature", blank),
+                ("x-payment", "real")
+            ]))
+            .as_deref(),
+            Some("real"),
+            "{blank:?}"
+        );
+        // Alone it is still reported: when in doubt a payment is reported.
+        assert_eq!(
+            payment(&headers_body(&[("payment-signature", blank)])).as_deref(),
+            Some(blank)
+        );
+    }
 }
 
 fn secret_for(version: u32) -> Secret {
@@ -359,10 +473,18 @@ fn collect_and_probe_headers_made_with_a_trusted_key_are_accepted() {
         rotated.collector_nonce(now, secret_for, &unknown, "GET", "/p"),
         None
     );
-    // Past the previous key's window it is no longer trusted.
-    let previous = collect_header(&secret_for(2), "GET", "/p", NOW, NONCE);
+    // The previous key's window ends at now + 1000: a fresh value made with it is trusted one second before, and not
+    // at the end (the value's own age is the same in both, so only the key's window decides).
+    let before = collect_header(&secret_for(2), "GET", "/p", NOW + 999, NONCE);
     assert_eq!(
-        rotated.collector_nonce(now + 1000, secret_for, &previous, "GET", "/p"),
+        rotated
+            .collector_nonce(now + 999, secret_for, &before, "GET", "/p")
+            .as_deref(),
+        Some(NONCE)
+    );
+    let after = collect_header(&secret_for(2), "GET", "/p", NOW + 1000, NONCE);
+    assert_eq!(
+        rotated.collector_nonce(now + 1000, secret_for, &after, "GET", "/p"),
         None
     );
 }

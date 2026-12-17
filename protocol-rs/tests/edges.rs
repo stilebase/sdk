@@ -1,5 +1,5 @@
-//! Edges of the signed headers and the target's encoding, checked against values Stilebase's server computes for
-//! the same inputs (recorded here), and the places a secret could leak.
+//! Edges of the signed headers and the target's encoding, checked against reference values for the same inputs
+//! (recorded here), and the places a secret could leak.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
 use serde_json::json;
@@ -83,9 +83,9 @@ fn a_timestamp_that_is_not_plain_digits_or_overflows_is_malformed() {
     }
 }
 
-/// The server reads the timestamp as a number and signs its plain decimal form, so leading zeros verify there too.
+/// The timestamp is read as a number and signed in its plain decimal form, so leading zeros verify too.
 #[test]
-fn leading_zeros_in_the_timestamp_verify_as_the_server_verifies_them() {
+fn leading_zeros_in_the_timestamp_verify() {
     let signature = sign(&secret(), "POST", "/x", b"{}", NOW).signature;
     assert_eq!(check("0001792756800", &signature, NOW), Ok(()));
 }
@@ -121,9 +121,9 @@ fn a_signature_is_v2_and_sixty_four_lowercase_hex_only() {
     }
 }
 
-/// `canonical_target` against the server's own normalization, on the inputs where encoders differ.
+/// `canonical_target` against reference encodings, on the inputs where encoders differ.
 #[test]
-fn targets_are_encoded_as_the_server_encodes_them() {
+fn targets_are_encoded_in_one_canonical_form() {
     for (target, server) in [
         ("/caf\u{e9}", "/caf%C3%A9"),
         ("/a%2fb", "/a%2Fb"),
@@ -164,9 +164,9 @@ fn targets_are_encoded_as_the_server_encodes_them() {
     }
 }
 
-/// Header values the server made, for the same secret, time and nonce.
+/// Reference header values for the same secret, time and nonce.
 #[test]
-fn collect_and_probe_values_are_the_servers() {
+fn collect_and_probe_values_match_the_reference_values() {
     let collect = "t=1792756800,n=0123456789abcdef0123456789abcdef,v1=cae7b22637dca774c96b69c55aa0615aa34ccedb59755c67d18e0464e2cb3022";
     let probe = "t=1792756800,n=0123456789abcdef0123456789abcdef,v1=13a7e6c5b0ee9020247c9b4df010b7105d703c4f1d69b6dc2836081c4aaafb31";
     assert_eq!(
@@ -221,8 +221,7 @@ fn collect_values_with_extra_or_reordered_parts_are_refused() {
             "{value:?}"
         );
     }
-    // Surrounding spaces are trimmed, and the time is read as a number (leading zeros signed away), as the server
-    // does both.
+    // Surrounding spaces are trimmed, and the time is read as a number (leading zeros signed away).
     assert_eq!(
         collector_nonce(&secret(), &format!("  {good}\t"), "GET", "/", NOW).as_deref(),
         Some(NONCE)
