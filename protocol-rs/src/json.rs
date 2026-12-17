@@ -3,6 +3,9 @@
 use alloc::{borrow::ToOwned, format, string::String, vec::Vec};
 use serde_json::{Map, Value};
 
+/// 2^63, the first float outside `i64`.
+const I64_LIMIT: f64 = 9_223_372_036_854_775_808.0;
+
 /// The largest integer a JSON number can carry without losing precision in JavaScript.
 const SAFE_INTEGER: f64 = 9_007_199_254_740_992.0;
 
@@ -19,11 +22,27 @@ pub(crate) fn integral(value: &Value) -> Option<i64> {
     if !f.is_finite() || has_fraction(f) {
         return None;
     }
-    if f > -SAFE_INTEGER && f < SAFE_INTEGER {
+    if (-SAFE_INTEGER..=SAFE_INTEGER).contains(&f) {
         format!("{f}").parse().ok()
     } else {
         Some(if f > 0.0 { i64::MAX } else { i64::MIN })
     }
+}
+
+/// Like [`integral`], but a whole number outside `i64` is `None`, never saturated.
+pub(crate) fn integral_exact(value: &Value) -> Option<i64> {
+    let number = value.as_number()?;
+    if let Some(n) = number.as_i64() {
+        return Some(n);
+    }
+    if number.as_u64().is_some() {
+        return None;
+    }
+    let f = number.as_f64()?;
+    if !f.is_finite() || has_fraction(f) || !(-I64_LIMIT..I64_LIMIT).contains(&f) {
+        return None;
+    }
+    format!("{f}").parse().ok()
 }
 
 /// Whether a finite float has a fractional part. `Display` never uses an exponent, so a fraction shows as a `.`: this

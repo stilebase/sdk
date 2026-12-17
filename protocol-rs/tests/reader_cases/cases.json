@@ -4041,6 +4041,30 @@
      ]
     ]
    }
+  },
+  {
+   "why": "edge.asn 1e19",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 1e19}}
+  },
+  {
+   "why": "edge.asn 1e30 again",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 1e30}}
+  },
+  {
+   "why": "edge.asn 18446744073709551615",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 18446744073709551615}}
+  },
+  {
+   "why": "a sixth cookie of the wrong kind that sorts last",
+   "body": {"request": {"path": "/p"},  "cookies": {"a":"1","b":"2","c":"3","d":"4","e":"5","z":7}}
+  },
+  {
+   "why": "a sixth cookie of the wrong kind that sorts last, null",
+   "body": {"request": {"path": "/p"},  "cookies": {"a":"1","b":"2","c":"3","d":"4","e":"5","z":null}}
+  },
+  {
+   "why": "credential headers in any case",
+   "body": {"request": {"path": "/p"},  "headers": [["Cookie","a=1"],["AUTHORIZATION","Bearer x"],["Proxy-Authorization","y"],["X-Keep","k"],["PAYMENT-SIGNATURE","sig"]]}
   }
  ],
  "settle": [
@@ -5080,6 +5104,30 @@
      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
    }
+  },
+  {
+   "why": "edge.asn 1e19",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 1e19}, "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  },
+  {
+   "why": "edge.asn 1e30 again",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 1e30}, "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  },
+  {
+   "why": "edge.asn 18446744073709551615",
+   "body": {"request": {"path": "/p"},  "edge": {"asn": 18446744073709551615}, "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  },
+  {
+   "why": "a sixth cookie of the wrong kind that sorts last",
+   "body": {"request": {"path": "/p"},  "cookies": {"a":"1","b":"2","c":"3","d":"4","e":"5","z":7}, "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  },
+  {
+   "why": "a sixth cookie of the wrong kind that sorts last, null",
+   "body": {"request": {"path": "/p"},  "cookies": {"a":"1","b":"2","c":"3","d":"4","e":"5","z":null}, "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  },
+  {
+   "why": "credential headers in any case",
+   "body": {"request": {"path": "/p"},  "headers": [["Cookie","a=1"],["AUTHORIZATION","Bearer x"],["Proxy-Authorization","y"],["X-Keep","k"],["PAYMENT-SIGNATURE","sig"]], "delivery": {"status": 200, "size": 10, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
   }
  ]
 }

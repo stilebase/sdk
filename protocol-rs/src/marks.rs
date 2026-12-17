@@ -113,7 +113,7 @@ pub fn collect_header(
 /// Checks against the one secret given. A value comes from a visitor's request, so the secret must be one of
 /// [`crate::rotation::KeyVersions::trusted`]: use [`crate::rotation::KeyVersions::collector_nonce`], which does.
 #[must_use]
-pub fn collector_nonce(
+pub(crate) fn collector_nonce(
     secret: &Secret,
     value: &str,
     method: &str,
@@ -132,7 +132,7 @@ pub fn probe_header(secret: &Secret, now: u64, nonce: &str) -> String {
 /// The nonce when `value` is the integration check's signature, made within the window. Only with a trusted secret, as
 /// [`collector_nonce`]: use [`crate::rotation::KeyVersions::probe_nonce`].
 #[must_use]
-pub fn probe_nonce(secret: &Secret, value: &str, now: u64) -> Option<String> {
+pub(crate) fn probe_nonce(secret: &Secret, value: &str, now: u64) -> Option<String> {
     nonce_if_valid(secret, PURPOSE_PROBE, value, "GET", "/", now)
 }
 

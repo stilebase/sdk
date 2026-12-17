@@ -16,7 +16,7 @@
 
 use crate::address::normalize_ip;
 use crate::error::DocumentError;
-use crate::json::{integral, object, trim_js};
+use crate::json::{integral, integral_exact, object, trim_js};
 use crate::settings::Settings;
 use alloc::collections::BTreeMap;
 use alloc::{
@@ -56,11 +56,12 @@ const ALWAYS_STRIPPED: [&str; 3] = ["cookie", "authorization", "proxy-authorizat
 /// The request as Stilebase is told of it.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct RequestLine {
-    /// Upper-case method.
+    /// The method as sent (a gate sends it upper-case; a reader cuts it and does not change it).
     pub method: String,
-    /// How the visitor reached the site: `https` or `http`.
+    /// How the visitor reached the site, as sent (`https` or `http`; a reader cuts it and does not change it).
     pub scheme: String,
-    /// The path with its query, with a leading `/`; never the host.
+    /// The path with its query, never the host: with a leading `/` as a gate sends it; a reader cuts it and does not
+    /// change it.
     pub path: String,
     /// With an install key only: the host the gate reports.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -85,13 +86,14 @@ impl Edge {
 }
 
 /// The body of `POST .../decide`.
-#[derive(Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, Serialize)]
 pub struct DecideBody {
     /// Method, scheme and path.
     pub request: RequestLine,
     /// The visitor's address, or `null` when there is no usable one.
     pub client_ip: Option<String>,
-    /// Header name (lower-case) and value pairs, in order; at most [`MAX_HEADERS`].
+    /// Header name (lower-case) and value pairs, in order; at most [`MAX_HEADERS`]. The credentials a gate never
+    /// sends (`cookie`, `authorization`, `proxy-authorization`) are dropped on reading, in any case.
     pub headers: Vec<(String, String)>,
     /// Only the forwarded cookies found in the `Cookie` header.
     pub cookies: BTreeMap<String, String>,
@@ -126,7 +128,7 @@ impl Delivery {
 }
 
 /// The body of `POST .../settle`: the same as `decide`'s (the payment header included) plus the delivery.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SettleBody {
     /// The decide body.
     #[serde(flatten)]
@@ -266,6 +268,9 @@ fn without_query(path: &str) -> &str {
 
 /// The first `limit` characters (characters, not bytes).
 fn cut(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned(); // at most `limit` bytes is at most `limit` characters
+    }
     text.chars().take(limit).collect()
 }
 
@@ -320,6 +325,10 @@ impl DecideBody {
     /// kind is treated as absent (a header entry that is not a pair of strings is skipped, an address that is not one
     /// is dropped); long values and lists are cut to the limits in the module's docs; fields not known are ignored.
     /// The one thing it needs is the request line with a `path`.
+    ///
+    /// The text must parse into a [`Value`] first: a JSON text with a lone surrogate (`\ud800`) does not, and is
+    /// refused before this reader sees it. Header names are lower-cased and the credential headers dropped; the
+    /// method, scheme and path are kept as sent, cut (the caller normalises them).
     ///
     /// Cookies are kept in the document's key order only when the document keeps one; with more than
     /// [`MAX_COOKIES`] this crate keeps the first five by name (a gate sends only its settings' cookies).
@@ -379,7 +388,7 @@ fn canonical_ip(text: &str) -> Option<String> {
     if text.chars().count() > MAX_CLIENT_IP {
         return None;
     }
-    let address: core::net::IpAddr = text.trim().parse().ok()?;
+    let address: core::net::IpAddr = text.trim_matches(is_blank_char).parse().ok()?;
     Some(address.to_canonical().to_string())
 }
 
@@ -391,7 +400,12 @@ fn read_edge(value: Option<&Value>, mode: Mode) -> Result<Option<Edge>, Document
     };
     let asn = match edge.get("asn") {
         None | Some(Value::Null) => None,
-        Some(value) => match integral(value).and_then(|n| u64::try_from(n).ok()) {
+        Some(value) => match (match mode {
+            Mode::Lenient => integral(value),
+            Mode::Strict => integral_exact(value), // a whole number beyond i64 is refused, never saturated
+        })
+        .and_then(|n| u64::try_from(n).ok())
+        {
             Some(n) => Some(n),
             None => mode.wrong_kind("edge.asn")?,
         },
@@ -418,7 +432,10 @@ fn read_headers(value: Option<&Value>, mode: Mode) -> Result<Vec<(String, String
             .and_then(|p| Some((p[0].as_str()?, p[1].as_str()?)));
         match pair {
             Some((name, content)) => {
-                headers.push((cut(name, MAX_HEADER_NAME), cut(content, MAX_HEADER_VALUE)));
+                let name = cut(name, MAX_HEADER_NAME).to_ascii_lowercase();
+                if !ALWAYS_STRIPPED.contains(&name.as_str()) {
+                    headers.push((name, cut(content, MAX_HEADER_VALUE)));
+                }
             }
             None => {
                 mode.wrong_kind::<()>("headers")?;
@@ -438,15 +455,13 @@ fn read_cookies(
         Some(Value::Object(map)) => map,
         Some(_) => return Ok(mode.wrong_kind("cookies")?.unwrap_or_default()),
     };
+    if mode == Mode::Strict && map.values().any(|content| !content.is_string()) {
+        return Err(DocumentError::BadField("cookies")); // every value, not only the first five
+    }
     let mut cookies = BTreeMap::new();
     for (name, content) in map.iter().take(MAX_COOKIES) {
-        match content.as_str() {
-            Some(text) => {
-                cookies.insert(cut(name, MAX_HEADER_NAME), cut(text, MAX_COOKIE_VALUE));
-            }
-            None => {
-                mode.wrong_kind::<()>("cookies")?;
-            }
+        if let Some(text) = content.as_str() {
+            cookies.insert(cut(name, MAX_HEADER_NAME), cut(text, MAX_COOKIE_VALUE));
         }
     }
     Ok(cookies)
@@ -545,6 +560,9 @@ pub fn payment(body: &DecideBody) -> Option<String> {
 
 /// Only whitespace: Unicode `White_Space` or U+001C to U+001F.
 fn is_blank(text: &str) -> bool {
-    text.chars()
-        .all(|c| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+    text.chars().all(is_blank_char)
+}
+
+fn is_blank_char(c: char) -> bool {
+    c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }

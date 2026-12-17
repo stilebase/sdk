@@ -64,7 +64,7 @@ impl KeyVersions {
     }
 
     /// The nonce of a `Stilebase-Collect` value signed with a *trusted* version (`trusted`): never a key replaced
-    /// after a leak, which only the gate's own calls may still use. Use this, not [`collector_nonce`] with a secret of
+    /// after a leak, which only the gate's own calls may still use. Use this, never a single secret of
     /// your choosing, wherever a visitor's request brings the value. `now` is unix seconds, rounded down.
     #[must_use]
     pub fn collector_nonce(
