@@ -45,7 +45,7 @@ impl Edge {
 }
 
 /// The body of `POST .../decide`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecideBody {
     /// Method, scheme and path.
     pub request: RequestLine,
@@ -100,7 +100,7 @@ pub struct SettleBody {
 }
 
 /// A visitor's request as an adapter has it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct VisitorRequest<'a> {
     /// The method, any case.
     pub method: &'a str,
@@ -183,5 +183,30 @@ pub fn decide_body(
         cookies,
         credentials,
         edge: request.edge.filter(|e| !e.is_empty()).cloned(),
+    }
+}
+
+impl std::fmt::Debug for DecideBody {
+    /// Shows header and cookie names, never their values: a payment, a pass cookie or a token travels in them.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("DecideBody")
+            .field("request", &self.request)
+            .field("header_names", &names)
+            .field("cookie_names", &self.cookies.keys().collect::<Vec<_>>())
+            .field("credentials", &self.credentials)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for VisitorRequest<'_> {
+    /// Shows header names, never values (see [`DecideBody`]).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("VisitorRequest")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .field("header_names", &names)
+            .finish_non_exhaustive()
     }
 }

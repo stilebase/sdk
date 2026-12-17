@@ -3,6 +3,23 @@
 What's known and not yet done, each with why it waits. Review findings that aren't blocking
 (`.claude/rules/development-workflow.md`) go here.
 
+## Differences the protocol-rs differential tests found in the SDKs
+
+Found by comparing the crate with both SDKs on many edge inputs (`protocol-rs/tests/differential`). None changes a
+gate's behaviour on a real request, so none blocks a release; each waits for the next change to that SDK, which
+changes both and the cases together.
+
+- **Python `normalize_ip` matches non-ASCII digits** in the IPv4-mapped form (\d is Unicode). *Waits:* an address
+  from a framework is ASCII; \d becomes [0-9] with the next Python change.
+- **Python `_NONCE` accepts a final newline** (the pattern's end anchor matches before it), so a proof nonce ending in a
+  newline is read. *Waits:* the signature still has to match; use a full match with the next change.
+- **JavaScript `proofAnswer` reads `??n=` as `n`** (`URLSearchParams` drops one leading `?`). *Waits:* the signature
+  still has to match; slice the query by hand with the next change.
+- **JavaScript `decideBody` sends an empty scheme as an empty string**; Python sends `http`. *Waits:* adapters always
+  give a scheme; default it to `http` with the next change.
+- **JavaScript `signedHeaders` throws on an empty secret** (WebCrypto refuses an empty HMAC key). *Waits:* a parsed key's
+  secret is never empty; the gate treats a throw as a failure and passes the request.
+
 ## Before releasing 0.3.1
 
 Nothing open. Checked December 12, 2026: Stilebase's production API reads `domains` on enroll calls (an unknown key

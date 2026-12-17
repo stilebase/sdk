@@ -22,12 +22,21 @@ pub struct SettleAfter {
 }
 
 /// A request for a copy of the site's answer (SPEC.md section 9).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Capture {
     /// Names the copy when it is sent back.
     pub token: String,
     /// The most bytes of the body to copy.
     pub max_bytes: u64,
+}
+
+impl std::fmt::Debug for Capture {
+    /// Never shows the token: it authorises the copy.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Capture")
+            .field("max_bytes", &self.max_bytes)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `action: pass`.

@@ -34,6 +34,9 @@ fn is_lower_hex(text: &str, length: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Stricter than the server in two places, deliberately: the value is trimmed of Unicode whitespace but not of the
+/// ASCII separators `\x1c` to `\x1f` (which the server also trims), and the timestamp is ASCII digits only. A header the
+/// collector or the check made is never refused for either.
 fn parse(value: &str) -> Option<Parts<'_>> {
     let rest = value.trim().strip_prefix("t=")?;
     let (timestamp, rest) = rest.split_once(",n=")?;

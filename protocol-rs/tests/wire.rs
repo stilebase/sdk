@@ -464,3 +464,57 @@ fn answers_written_by_the_server_are_read_back() {
         Err(DocumentError::BadStatus)
     );
 }
+
+#[test]
+fn nothing_that_carries_a_secret_shows_it_in_debug() {
+    let signed = sign(&secret(), "POST", "/p", b"", NOW);
+    let hex = signed.signature.trim_start_matches("v2=").to_owned();
+    let headers = vec![
+        ("payment-signature".to_owned(), "PAYTOKEN".to_owned()),
+        ("cookie".to_owned(), "stilebase_pass=COOKIEVALUE".to_owned()),
+    ];
+    let request = stilebase_protocol::decide::VisitorRequest {
+        method: "GET",
+        scheme: "https",
+        path: "/",
+        client_ip: None,
+        headers: &headers,
+        edge: None,
+        host: None,
+    };
+    let settings = stilebase_protocol::settings::Settings::read(&json!({
+        "settings_version": 1, "enabled": true, "forward_cookies": ["stilebase_pass"]
+    }))
+    .unwrap();
+    let body = stilebase_protocol::decide::decide_body(&request, &settings, true);
+    let call = SignedCall {
+        timestamp: &signed.timestamp,
+        signature: &signed.signature,
+        method: "POST",
+        path: "/p",
+        body: b"",
+    };
+    let capture = read_answer(
+        200,
+        &json!({"action": "pass", "capture": {"token": "CAPTURETOKEN", "max_bytes": 5}}),
+    )
+    .unwrap();
+    for shown in [
+        format!("{signed:?}"),
+        format!("{call:?}"),
+        format!("{request:?}"),
+        format!("{body:?}"),
+        format!(
+            "{:?}",
+            SettleBody {
+                decide: body.clone(),
+                delivery: Delivery::of(200, b"")
+            }
+        ),
+        format!("{capture:?}"),
+    ] {
+        for secret in [hex.as_str(), "PAYTOKEN", "COOKIEVALUE", "CAPTURETOKEN"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+    }
+}

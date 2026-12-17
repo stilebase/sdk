@@ -1,5 +1,7 @@
 //! Site keys and install keys (SPEC.md sections 1 and 11). A key is `<prefix>_<id, 32 lowercase hex>_<secret, 64
-//! lowercase hex>`; the secret that signs calls is the same hex behind another prefix. Keys never appear in `Debug`.
+//! lowercase hex>`; the secret that signs calls is the same hex behind another prefix. Keys never appear in `Debug`,
+//! and none of these types implements `PartialEq`: an equality on a secret is not constant time, so compare with a
+//! MAC check (`signing::verify`), never with `==`.
 
 use crate::error::KeyError;
 use crate::json::trim_js;
@@ -15,7 +17,7 @@ pub const INSTALL_KEY_PREFIX: &str = "sbi_";
 pub const INSTALL_SECRET_PREFIX: &str = "sbisec_";
 
 /// A signing secret, whole (`sbsec_...` or `sbisec_...`). It signs calls; it is shown nowhere.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Secret(String);
 
 impl Secret {
@@ -39,7 +41,7 @@ impl fmt::Debug for Secret {
 }
 
 /// A site key read: the gateway it belongs to and the secret that signs its calls.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct SiteKey {
     /// The gateway's id with dashes, lowercase (`8f14e45f-ceea-467a-9575-1e2a5e4c8a01`).
     pub gateway_id: String,
@@ -48,7 +50,7 @@ pub struct SiteKey {
 }
 
 /// An install key read: the key's id (with dashes) and the secret for its calls and its proof.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct InstallKey {
     /// The key's id with dashes, lowercase.
     pub key_id: String,

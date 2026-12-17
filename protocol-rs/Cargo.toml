@@ -2,7 +2,7 @@
 name = "stilebase-protocol"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.100"
 description = "The wire pieces of Stilebase's gate protocol: call signing, keys, and the request and answer documents (SPEC.md)."
 license = "MIT"
 repository = "https://github.com/stilebase/sdk"

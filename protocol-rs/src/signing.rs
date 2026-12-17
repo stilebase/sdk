@@ -18,12 +18,31 @@ pub const HEADER_SIGNATURE: &str = "Stilebase-Signature";
 pub const TOLERANCE_SECONDS: u64 = 300;
 
 /// The values of the two signature headers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SignedHeaders {
     /// Value of [`HEADER_TIMESTAMP`].
     pub timestamp: String,
     /// Value of [`HEADER_SIGNATURE`].
     pub signature: String,
+}
+
+impl std::fmt::Debug for SignedHeaders {
+    /// Never shows the signature: it is good for a replay within the window.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignedHeaders")
+            .field("timestamp", &self.timestamp)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for SignedCall<'_> {
+    /// Never shows the signature.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SignedCall")
+            .field("method", &self.method)
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The string that is signed (SPEC.md section 2).
@@ -67,7 +86,7 @@ fn signature_hex(signature: &str) -> Option<&str> {
 
 /// A call as a server received it: the two signature headers' values (a missing header is an empty string) and
 /// the request's method, API path and exact body bytes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct SignedCall<'a> {
     /// Value of [`HEADER_TIMESTAMP`].
     pub timestamp: &'a str,
@@ -83,6 +102,10 @@ pub struct SignedCall<'a> {
 
 /// Checks a call: well-formed headers, a timestamp within five minutes of `now` (unix seconds), and a signature
 /// equal (compared in constant time) to the one `secret` makes for exactly this method, path and body.
+///
+/// Stricter than the server in three places, deliberately: the timestamp is ASCII digits only (no Unicode digits),
+/// the signature must be exactly `v2=` and 64 lowercase hex characters (no trailing newline, no upper case), and a
+/// timestamp that does not fit 64 bits is malformed. A gate that signs correctly is never refused by this.
 ///
 /// # Errors
 /// The first thing wrong, as a [`SignatureError`].

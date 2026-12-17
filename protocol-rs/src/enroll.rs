@@ -56,7 +56,7 @@ pub enum EnrollStatus {
 }
 
 /// A site an answer names: its host, gateway and a key that belongs to that gateway.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Site {
     /// The host.
     pub host: String,
@@ -64,6 +64,16 @@ pub struct Site {
     pub gateway_id: String,
     /// The site key, surrounding whitespace removed.
     pub site_key: String,
+}
+
+impl std::fmt::Debug for Site {
+    /// Never shows the site key: it holds the signing secret.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Site")
+            .field("host", &self.host)
+            .field("gateway_id", &self.gateway_id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// An enroll answer, read.
@@ -105,8 +115,7 @@ pub fn read_enroll_answer(document: &Value) -> Result<EnrollAnswer, DocumentErro
     let sites = map
         .get("sites")
         .and_then(Value::as_array)
-        .map(|list| list.iter().filter_map(|v| read_site(v, None)).collect())
-        .unwrap_or_default();
+        .map_or_default(|list| list.iter().filter_map(|v| read_site(v, None)).collect());
     Ok(EnrollAnswer {
         status,
         ask_again_seconds: ask_again(map.get("retry_seconds")),

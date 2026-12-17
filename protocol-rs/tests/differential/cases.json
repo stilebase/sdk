@@ -158,14 +158,12 @@
     {
       "host": "a.com",
       "method": "GET",
-      "path": "/.well-known/stilebase-verify.txt?n=%FF&n=abc&s={sig:abc}",
-      "known": { "rust": "a first `n` that is not UTF-8 once decoded is skipped and a later `n` is read; Python reads U+FFFD and JavaScript too, and both refuse" }
+      "path": "/.well-known/stilebase-verify.txt?n=%FF&n=abc&s={sig:abc}"
     },
     {
       "host": "a.com",
       "method": "GET",
-      "path": "/.well-known/stilebase-verify.txt?n=abc&s=%FF&s={sig:abc}",
-      "known": { "rust": "a first `s` that is not UTF-8 once decoded is skipped and a later `s` is read; both SDKs refuse" }
+      "path": "/.well-known/stilebase-verify.txt?n=abc&s=%FF&s={sig:abc}"
     },
     { "host": "a.com", "method": "GET", "path": "/.well-known/stilebase-verify.txt?n%FF=1&n=abc&s={sig:abc}" },
     { "host": "a.com", "method": "GET", "path": "/.well-known/stilebase-verify.txt?x=%E2%82&n=abc&s={sig:abc}" },

@@ -25,8 +25,25 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedant
 `tests/conformance.rs` runs `../conformance/vectors.json`: signing, site keys, install keys, the client address, the
 reported host, the install proof, settings, decide bodies, answers and enroll answers. The other sections describe a
 gate's own behaviour (skipped paths, remember keys, the address in a header, the answers a gate sends, a proxy's
-answers); they belong to the gate. `tests/wire.rs` covers what the vectors do not: refusals, the collect and probe
-headers, rotation and the round trips.
+answers); they belong to the gate. `tests/wire.rs` covers what the vectors do not: refusals, the collect and probe headers, rotation, the round trips and
+that nothing holding a secret shows it in `Debug`.
+
+Three more suites compare the crate with the SDKs and with what the server accepts:
+
+- `tests/differential.rs` answers every case in `tests/differential/cases.json` with the crate and compares it with
+  what each SDK answered (`python.json`, `js.json`). A case where an SDK differs is marked `known` with the reason.
+- `tests/properties.rs` holds property tests (round trips, canonical forms, no panic on any input).
+- `tests/edges.rs` holds the edge cases of what the server accepts. The crate is stricter in a few places on
+  purpose (a trailing newline after a signature, Unicode digits in a timestamp, `\x1c` to `\x1f` around a collect
+  value); each is written in the docs of the function concerned.
+
+The recordings are the SDKs' own answers. After a change to an SDK or to `cases.json`, regenerate both (CI does it and
+fails when the files differ):
+
+```bash
+cd sdk-python && uv sync && uv run python ../protocol-rs/tests/differential/generate.py
+cd sdk-js && npm ci && npx vite-node ../protocol-rs/tests/differential/generate.ts
+```
 
 ## Status
 

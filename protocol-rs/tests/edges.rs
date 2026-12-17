@@ -242,7 +242,6 @@ fn collect_values_with_extra_or_reordered_parts_are_refused() {
 
 /// A key's secret, whatever holds it, never shows in `Debug`: a gate logs what it reads.
 #[test]
-#[ignore = "finding: enroll::Site derives Debug and prints site_key, which holds the signing secret; the Python SDK hides it (repr=False)"]
 fn an_enroll_answer_never_shows_its_site_keys_in_debug() {
     let site_key = format!("sbk_8f14e45fceea467a95751e2a5e4c8a01_{HEX}");
     let answer = read_enroll_answer(&json!({
@@ -260,7 +259,6 @@ fn an_enroll_answer_never_shows_its_site_keys_in_debug() {
 
 /// The smallest reproduction of the differential case the crate is known to differ on.
 #[test]
-#[ignore = "finding: proof_answer skips a first `n` (or `s`) that decodes to invalid UTF-8 and answers from a later one; both SDKs read the first value and refuse"]
 fn the_first_value_of_a_name_is_the_one_read_even_when_it_is_not_utf8() {
     let install = Secret::new(format!("sbisec_{HEX}"));
     let s = challenge_signature(&install, "a.com", "abc");
