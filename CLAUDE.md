@@ -21,6 +21,8 @@ customers. The SDKs talk only to Stilebase's public API.
   `stilebase_sdk.gate`: `_core.py` is the gate without IO (no httpx; `_http.py` holds the client limits) (reading settings and answers, skipped paths, remember keys,
   the decide body, the breaker, the remembered answers); `AsyncGate` (`_async.py`) and `SyncGate` (`_sync.py`) make the
   calls to Stilebase. Adapters `asgi`, `wsgi`, `django` hold a paid answer until it's settled and copy one for capture.
+- `protocol-rs/`: `stilebase-protocol`, Rust: the protocol's wire pieces (signing, keys, the documents) with no decision logic;
+  `tests/conformance.rs` runs `conformance/vectors.json`. Not published yet (`publish = false`).
 - `conformance/`: `vectors.json` and `settings.example.json`, the cases every gate must pass. Both SDKs test
   against them, and so does Stilebase. They describe what Stilebase does: change them only together with it
   (`conformance/README.md`).
@@ -30,6 +32,7 @@ customers. The SDKs talk only to Stilebase's public API.
 ```bash
 cd sdk-js && npm ci && npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 cd sdk-python && uv sync && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+cd protocol-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedantic && cargo test
 ```
 
 `npm run smoke` and `sdk-python/scripts/smoke.sh 3.10` install the built package the way users get it (a packed

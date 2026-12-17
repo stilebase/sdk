@@ -1,0 +1,28 @@
+[package]
+name = "stilebase-protocol"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "The wire pieces of Stilebase's gate protocol: call signing, keys, and the request and answer documents (SPEC.md)."
+license = "MIT"
+repository = "https://github.com/stilebase/sdk"
+readme = "README.md"
+publish = false
+
+[dependencies]
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

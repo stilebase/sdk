@@ -96,3 +96,19 @@ jobs:
       - run: uv run --frozen pytest
       - run: uv build --build-constraints build-constraints.txt --require-hashes # the backend exact and hashed
       - run: bash scripts/smoke.sh ${{ matrix.python }}
+
+  # stilebase-protocol (protocol-rs): the gate protocol's wire pieces in Rust, run against the shared conformance
+  # vectors. Locked dependencies; the toolchain is the runner's rustup, never a third-party action.
+  protocol-rs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: protocol-rs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - run: cargo test --locked

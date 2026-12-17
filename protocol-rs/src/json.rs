@@ -1,0 +1,75 @@
+//! Reading JSON the way SPEC.md says: loosely typed fields fall back, never fail.
+
+use serde_json::{Map, Value};
+
+/// The largest integer a JSON number can carry without losing precision in JavaScript.
+const SAFE_INTEGER: f64 = 9_007_199_254_740_992.0;
+
+/// An integer as JSON carries one (`600` or `600.0`, as JavaScript reads both); never a boolean or a fraction.
+pub(crate) fn integral(value: &Value) -> Option<i64> {
+    let number = value.as_number()?;
+    if let Some(n) = number.as_i64() {
+        return Some(n);
+    }
+    if number.as_u64().is_some() {
+        return Some(i64::MAX);
+    }
+    let f = number.as_f64()?;
+    if f.is_finite() && f.fract() == 0.0 && f.abs() <= SAFE_INTEGER {
+        format!("{f:.0}").parse().ok()
+    } else if f.is_finite() && f.fract() == 0.0 {
+        Some(if f > 0.0 { i64::MAX } else { i64::MIN })
+    } else {
+        None
+    }
+}
+
+/// A positive integer, or `None`.
+pub(crate) fn positive(value: &Value) -> Option<u64> {
+    integral(value)
+        .and_then(|n| u64::try_from(n).ok())
+        .filter(|n| *n > 0)
+}
+
+/// The value as an object, or `None`.
+pub(crate) fn object(value: Option<&Value>) -> Option<&Map<String, Value>> {
+    value.and_then(Value::as_object)
+}
+
+/// A list of strings, or `None` when it is not a list or any entry is not a string.
+pub(crate) fn string_list(value: Option<&Value>) -> Option<Vec<String>> {
+    value?
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// An object whose values are all strings, or `None`.
+pub(crate) fn string_map(value: &Value) -> Option<Vec<(String, String)>> {
+    value
+        .as_object()?
+        .iter()
+        .map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+        .collect()
+}
+
+/// The characters JavaScript's `trim()` removes (the SDKs trim keys, hosts and addresses the same way).
+pub(crate) fn is_js_whitespace(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
+}
+
+/// `text` without surrounding JavaScript whitespace.
+pub(crate) fn trim_js(text: &str) -> &str {
+    text.trim_matches(is_js_whitespace)
+}
