@@ -108,7 +108,7 @@ pub struct SignedCall<'a> {
 /// Checks a call: well-formed headers, a timestamp within five minutes of `now` (unix seconds, the clock rounded down), and a signature
 /// equal (compared in constant time) to the one `secret` makes for exactly this method, path and body.
 ///
-/// Stricter than the server in three places, deliberately: the timestamp is ASCII digits only (no Unicode digits),
+/// This crate's own rule, deliberately strict in three places: the timestamp is ASCII digits only (no Unicode digits),
 /// the signature must be exactly `v2=` and 64 lowercase hex characters (no trailing newline, no upper case), and a
 /// timestamp that does not fit 64 bits is malformed. A gate that signs correctly is never refused by this.
 ///

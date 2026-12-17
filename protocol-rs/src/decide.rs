@@ -7,8 +7,8 @@
 //! must never refuse one it could use (a refused call lets the visitor through unpaid): [`DecideBody::read`] is
 //! lenient, as [`Settings::read`] is. [`Delivery::read`] is the opposite, because money depends on it.
 //!
-//! Limits (SPEC.md states the first and the last two; the others are this crate's own, chosen to match what a
-//! server accepts, and over-long values are cut, never refused): at most [`MAX_HEADERS`] headers; names to
+//! Limits (SPEC.md states the first and the last two; the others are this crate's own, and over-long values are
+//! cut, never refused): at most [`MAX_HEADERS`] headers; names to
 //! [`MAX_HEADER_NAME`] characters; values to [`MAX_HEADER_VALUE`]; the path to [`MAX_PATH`]; the method and scheme to
 //! [`MAX_METHOD`]; the host to [`MAX_HOST`]; the protocol to [`MAX_HTTP_PROTOCOL`]; [`MAX_COOKIES`] cookies with names to
 //! [`MAX_HEADER_NAME`] and values to [`MAX_COOKIE_VALUE`]; an address longer than [`MAX_CLIENT_IP`] counts as none.
@@ -418,7 +418,7 @@ fn read_headers(value: Option<&Value>, mode: Mode) -> Result<Vec<(String, String
             .and_then(|p| Some((p[0].as_str()?, p[1].as_str()?)));
         match pair {
             Some((name, content)) => {
-                headers.push((cut(name, MAX_HEADER_NAME), cut(content, MAX_HEADER_VALUE)))
+                headers.push((cut(name, MAX_HEADER_NAME), cut(content, MAX_HEADER_VALUE)));
             }
             None => {
                 mode.wrong_kind::<()>("headers")?;
