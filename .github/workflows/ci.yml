@@ -96,3 +96,50 @@ jobs:
       - run: uv run --frozen pytest
       - run: uv build --build-constraints build-constraints.txt --require-hashes # the backend exact and hashed
       - run: bash scripts/smoke.sh ${{ matrix.python }}
+
+  # stilebase-protocol (protocol-rs): the gate protocol's wire pieces in Rust, run against the shared conformance
+  # vectors. Locked dependencies; the toolchain is pinned (a new compiler's lint must not turn the job red by itself;
+  # raise it in a pull request) and comes from the runner's rustup, never a third-party action. `rust-version` in
+  # Cargo.toml is the version used here, so it is built and tested as declared.
+  protocol-rs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: protocol-rs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy && rustup default 1.100.1
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - run: cargo test --locked
+
+  # The SDKs' recorded answers to protocol-rs's differential cases (python.json, js.json) are regenerated and must
+  # equal the committed files: a change to an SDK that changes an answer is seen here, not silently kept.
+  protocol-rs-recordings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.23.4"
+          cache: npm
+          cache-dependency-path: sdk-js/package-lock.json
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.10.10"
+      - run: npm ci --ignore-scripts
+        working-directory: sdk-js
+      - run: npx vite-node ../protocol-rs/tests/differential/generate.ts
+        working-directory: sdk-js
+      - run: uv sync --frozen --python 3.13
+        working-directory: sdk-python
+      - run: uv run --frozen python ../protocol-rs/tests/differential/generate.py
+        working-directory: sdk-python
+        env:
+          PYTHONUTF8: "1"
+      - name: The recordings equal the committed files
+        run: git diff --exit-code -- protocol-rs/tests/differential

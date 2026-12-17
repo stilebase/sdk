@@ -1,0 +1,1479 @@
+{
+ "signing": [
+  {
+   "timestamp": "1792756800",
+   "signature": "v2=67cd21bf93606eb8ec950d347b380dca0a461360f61934c1febcddccd5d9bd7e"
+  },
+  {
+   "timestamp": "0",
+   "signature": "v2=2909ab8449c0795e9cb66da7d49c3ccf9337c9ff50882adccc82f044f12c55d1"
+  },
+  {
+   "timestamp": "1",
+   "signature": "v2=a18e004a04ae4f83086b954d4c276149b7367c788209c902896e9d237324c365"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=88e2aabe84a7b1c67d3b5d5a01f0ac4900ae562b85c9185103ff22f4e7de02a4"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=b4216a7113a4a96516600239423143c74d4ba5d7334d00c97c9bef8d4921531a"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=8aff2f77a4fa16bc13f635ebe7b6cb944609c0c83595a8a5e4df47c82fe82ea3"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=4cdb60fd2d9f9b4dcd3ab3b8e348a76c7adf8a62f2ac164495c3948500084c70"
+  },
+  {
+   "timestamp": "4102444800",
+   "signature": "v2=0b7406b7683390ce6ed813fee4cfa1047ae10f499f0ff4b1b9b7f987f521e6fd"
+  },
+  {
+   "timestamp": "253402300799",
+   "signature": "v2=1c09c1fddb0d25a0f4eccb6447b17a2e9052bf3fca45536db20e48f7b21183b6"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=dc097883ed6a4f3d6ca2bf4b1f145bba7794d189b43119b4921cc6cdaa749a66"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=fbc0ffd2cee38b7de7ccecda8d9cc18249df4bde1bfb8cc72068960f40ae3119"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=bc3bde4c8407bbf061aa6c2bde30efa322bcbfe1fed71966cccb35111e324aaa"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=f2d960135feb9f23c0cbc5892e56c3915b6d04c3c8bd2f3444cedad436c4ae36"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=e91b9d936d19f3ebf7c9648180d87749ae61b6f98882e0c3d94ccab45469d6f2"
+  },
+  {
+   "timestamp": "1700000000",
+   "signature": "v2=8bdfa86fedfa77e4e515ca759bd8df012cbf618276044a7f7cf08d5ef9a73a14"
+  }
+ ],
+ "site_keys": [
+  {
+   "id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+   "secret": "sbsec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  {
+   "id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+   "secret": "sbsec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  {
+   "id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+   "secret": "sbsec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "install_keys": [
+  {
+   "id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+   "secret": "sbisec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  {
+   "id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+   "secret": "sbisec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "client_ips": [
+  null,
+  null,
+  null,
+  "1.2.3.4",
+  "1.2.3.4",
+  "8.8.8.8",
+  "8.8.8.8",
+  "8.8.8.8",
+  "::ffff:8.8.8",
+  "::ffff:1234.8.8.8",
+  "::ffff:8.8.8.8.8",
+  "::ffff:",
+  "::ffff:0:8.8.8.8",
+  "::ffff:8.8.8.8:80",
+  "٨.٨.٨.٨",
+  "1.2.3.٤",
+  "",
+  "::ffff:8.8.8.8",
+  "2001:db8::1",
+  "not an address ☃"
+ ],
+ "hosts": [
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com",
+  "example.com:443.",
+  "example.com:8443",
+  "example.com:8443",
+  "example.com:8080",
+  "example.com:",
+  "example.com:80",
+  "",
+  "",
+  "",
+  "[::1]",
+  "[::1]",
+  "[::1]:8443",
+  "[::1]",
+  "::1",
+  "::1",
+  "éxample.com",
+  "i̇stanbul.com",
+  "kelvin.com",
+  "οδοσ.com",
+  "strasse.ß.com",
+  "example.com",
+  "xn--bcher-kva.ch"
+ ],
+ "domains": [
+  "a.com",
+  "a.com",
+  "a.com",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "a-b.com",
+  "1.2.3.4",
+  null,
+  null,
+  "kelvin.com",
+  null,
+  null,
+  "xn--bcher-kva.de",
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+  null,
+  "abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abcdefghi.abc",
+  null,
+  "k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.k.com",
+  null
+ ],
+ "proofs": [
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  null,
+  null,
+  null,
+  "stilebase-verify=56820a4eba4fd79a4477e5c769c26a2e3ef5f9a02f0a4ef0cb89717da9c20933",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  null,
+  null,
+  null,
+  null,
+  null,
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  null,
+  null,
+  null,
+  null,
+  null,
+  "stilebase-verify=abb3c656f305cbcb14adf11323b9ee4571c6119c44635b47e512654b86dc9fc1",
+  null,
+  null,
+  null,
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  null,
+  null,
+  "stilebase-verify=a80b66e093baca710c3e5b346662abedf7a8667a898f43c1a58f871fdfd03275",
+  "stilebase-verify=431e32156dd4631e7f125a0cf1f4c520388883ca35856cc31553916cdba9981e",
+  null,
+  "stilebase-verify=db9d7df22a150a253c475ce06d1189ba1a8c5fbe7a0fbd6865f28e861912666a",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ],
+ "settings": [
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 300,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": false,
+   "refresh_seconds": 300,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 300,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 600,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [
+     "/static/"
+    ],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 1000
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 100,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "path",
+    "path"
+   ],
+   "cache_max_entries": 25,
+   "strip_headers": [],
+   "forward_cookies": [
+    "",
+    "é"
+   ],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 9007199254740991,
+   "timeout_ms": 4294967296,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [
+     ""
+    ],
+    "extensions": [
+     ".JS",
+     ""
+    ]
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  }
+ ],
+ "settings_large_numbers": [
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 9223372036854775807,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 18446744073709551615,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 100000000000000000000000,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  },
+  {
+   "settings_version": 1,
+   "enabled": true,
+   "refresh_seconds": 1000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864043704443832883878176942523235360430575644792184786706982848387200926575803737830233794788090059368953234970799945081119038967640880074652742780142494579258788820056842838115669472196386865459400540160,
+   "timeout_ms": 1000,
+   "settle_timeout_ms": 65000,
+   "breaker": {
+    "failures": 5,
+    "open_seconds": 30
+   },
+   "remember_by": [
+    "client_ip",
+    "user-agent",
+    "path"
+   ],
+   "cache_max_entries": 10000,
+   "strip_headers": [],
+   "forward_cookies": [],
+   "skip_paths": {
+    "prefixes": [],
+    "extensions": []
+   },
+   "settle_after": {
+    "max_bytes": 10485760
+   }
+  }
+ ],
+ "answers": [
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": 60
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "action": "pass",
+   "headers": {
+    "X-Ok": "v",
+    "x-empty": "",
+    "x-in": "a  b"
+   },
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": 100,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": 1,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "usable": false
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": {
+    "token": "t",
+    "max_bytes": 10
+   },
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "pass",
+   "headers": {},
+   "settle_after": null,
+   "capture": null,
+   "remember": null
+  },
+  {
+   "action": "respond",
+   "status": 402,
+   "headers": {},
+   "body": ""
+  },
+  {
+   "action": "respond",
+   "status": 402,
+   "headers": {},
+   "body": "x"
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "usable": false
+  },
+  {
+   "action": "respond",
+   "status": 403,
+   "headers": {
+    "content-type": "text/html"
+   },
+   "body": "<p>☃</p>"
+  },
+  {
+   "action": "respond",
+   "status": 204,
+   "headers": {},
+   "body": null
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 3600
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 10
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "action": "unknown_payment",
+   "retry_after": 5
+  },
+  {
+   "usable": false
+  }
+ ],
+ "decide_bodies": [
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/a?b=1"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [
+    [
+     "host",
+     "a.com"
+    ],
+    [
+     "user-agent",
+     "x"
+    ]
+   ],
+   "cookies": {},
+   "credentials": false
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "http",
+    "path": "/a"
+   },
+   "client_ip": null,
+   "headers": [],
+   "cookies": {},
+   "credentials": false
+  },
+  {
+   "request": {
+    "method": "POST",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": null,
+   "headers": [],
+   "cookies": {},
+   "credentials": false
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [
+    [
+     "x-keep",
+     "k"
+    ],
+    [
+     "x-über",
+     "u"
+    ],
+    [
+     "i̇-x",
+     "i"
+    ]
+   ],
+   "cookies": {
+    "a": "1",
+    "b": "2",
+    "d": "x=y",
+    "e": "5",
+    "f": "6"
+   },
+   "credentials": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [],
+   "cookies": {},
+   "credentials": false
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [
+    [
+     "x-h1",
+     "v1"
+    ],
+    [
+     "x-h2",
+     "v2"
+    ],
+    [
+     "x-h4",
+     "v4"
+    ],
+    [
+     "x-h5",
+     "v5"
+    ],
+    [
+     "x-h7",
+     "v7"
+    ],
+    [
+     "x-h8",
+     "v8"
+    ],
+    [
+     "x-h10",
+     "v10"
+    ],
+    [
+     "x-h11",
+     "v11"
+    ],
+    [
+     "x-h13",
+     "v13"
+    ],
+    [
+     "x-h14",
+     "v14"
+    ],
+    [
+     "x-h16",
+     "v16"
+    ],
+    [
+     "x-h17",
+     "v17"
+    ],
+    [
+     "x-h19",
+     "v19"
+    ],
+    [
+     "x-h20",
+     "v20"
+    ],
+    [
+     "x-h22",
+     "v22"
+    ],
+    [
+     "x-h23",
+     "v23"
+    ],
+    [
+     "x-h25",
+     "v25"
+    ],
+    [
+     "x-h26",
+     "v26"
+    ],
+    [
+     "x-h28",
+     "v28"
+    ],
+    [
+     "x-h29",
+     "v29"
+    ],
+    [
+     "x-h31",
+     "v31"
+    ],
+    [
+     "x-h32",
+     "v32"
+    ],
+    [
+     "x-h34",
+     "v34"
+    ],
+    [
+     "x-h35",
+     "v35"
+    ],
+    [
+     "x-h37",
+     "v37"
+    ],
+    [
+     "x-h38",
+     "v38"
+    ],
+    [
+     "x-h40",
+     "v40"
+    ],
+    [
+     "x-h41",
+     "v41"
+    ],
+    [
+     "x-h43",
+     "v43"
+    ],
+    [
+     "x-h44",
+     "v44"
+    ],
+    [
+     "x-h46",
+     "v46"
+    ],
+    [
+     "x-h47",
+     "v47"
+    ],
+    [
+     "x-h49",
+     "v49"
+    ],
+    [
+     "x-h50",
+     "v50"
+    ],
+    [
+     "x-h52",
+     "v52"
+    ],
+    [
+     "x-h53",
+     "v53"
+    ],
+    [
+     "x-h55",
+     "v55"
+    ],
+    [
+     "x-h56",
+     "v56"
+    ],
+    [
+     "x-h58",
+     "v58"
+    ],
+    [
+     "x-h59",
+     "v59"
+    ],
+    [
+     "x-h61",
+     "v61"
+    ],
+    [
+     "x-h62",
+     "v62"
+    ],
+    [
+     "x-h64",
+     "v64"
+    ],
+    [
+     "x-h65",
+     "v65"
+    ],
+    [
+     "x-h67",
+     "v67"
+    ],
+    [
+     "x-h68",
+     "v68"
+    ],
+    [
+     "x-h70",
+     "v70"
+    ],
+    [
+     "x-h71",
+     "v71"
+    ],
+    [
+     "x-h73",
+     "v73"
+    ],
+    [
+     "x-h74",
+     "v74"
+    ],
+    [
+     "x-h76",
+     "v76"
+    ],
+    [
+     "x-h77",
+     "v77"
+    ],
+    [
+     "x-h79",
+     "v79"
+    ],
+    [
+     "x-h80",
+     "v80"
+    ],
+    [
+     "x-h82",
+     "v82"
+    ],
+    [
+     "x-h83",
+     "v83"
+    ],
+    [
+     "x-h85",
+     "v85"
+    ],
+    [
+     "x-h86",
+     "v86"
+    ],
+    [
+     "x-h88",
+     "v88"
+    ],
+    [
+     "x-h89",
+     "v89"
+    ],
+    [
+     "x-h91",
+     "v91"
+    ],
+    [
+     "x-h92",
+     "v92"
+    ],
+    [
+     "x-h94",
+     "v94"
+    ],
+    [
+     "x-h95",
+     "v95"
+    ],
+    [
+     "x-h97",
+     "v97"
+    ],
+    [
+     "x-h98",
+     "v98"
+    ],
+    [
+     "x-h100",
+     "v100"
+    ],
+    [
+     "x-h101",
+     "v101"
+    ],
+    [
+     "x-h103",
+     "v103"
+    ],
+    [
+     "x-h104",
+     "v104"
+    ],
+    [
+     "x-h106",
+     "v106"
+    ],
+    [
+     "x-h107",
+     "v107"
+    ],
+    [
+     "x-h109",
+     "v109"
+    ],
+    [
+     "x-h110",
+     "v110"
+    ],
+    [
+     "x-h112",
+     "v112"
+    ],
+    [
+     "x-h113",
+     "v113"
+    ],
+    [
+     "x-h115",
+     "v115"
+    ],
+    [
+     "x-h116",
+     "v116"
+    ],
+    [
+     "x-h118",
+     "v118"
+    ],
+    [
+     "x-h119",
+     "v119"
+    ],
+    [
+     "x-h121",
+     "v121"
+    ],
+    [
+     "x-h122",
+     "v122"
+    ],
+    [
+     "x-h124",
+     "v124"
+    ],
+    [
+     "x-h125",
+     "v125"
+    ],
+    [
+     "x-h127",
+     "v127"
+    ],
+    [
+     "x-h128",
+     "v128"
+    ],
+    [
+     "x-h130",
+     "v130"
+    ],
+    [
+     "x-h131",
+     "v131"
+    ],
+    [
+     "x-h133",
+     "v133"
+    ],
+    [
+     "x-h134",
+     "v134"
+    ],
+    [
+     "x-h136",
+     "v136"
+    ],
+    [
+     "x-h137",
+     "v137"
+    ],
+    [
+     "x-h139",
+     "v139"
+    ],
+    [
+     "x-h140",
+     "v140"
+    ],
+    [
+     "x-h142",
+     "v142"
+    ],
+    [
+     "x-h143",
+     "v143"
+    ],
+    [
+     "x-h145",
+     "v145"
+    ],
+    [
+     "x-h146",
+     "v146"
+    ],
+    [
+     "x-h148",
+     "v148"
+    ],
+    [
+     "x-h149",
+     "v149"
+    ]
+   ],
+   "cookies": {},
+   "credentials": false
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [],
+   "cookies": {},
+   "credentials": false,
+   "edge": {
+    "asn": 0,
+    "http_protocol": ""
+   }
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [],
+   "cookies": {},
+   "credentials": false,
+   "edge": {
+    "asn": 13335
+   }
+  },
+  {
+   "request": {
+    "method": "STRASSE",
+    "scheme": "https",
+    "path": "//x/../y?ü=%zz"
+   },
+   "client_ip": "1.2.3.4",
+   "headers": [],
+   "cookies": {
+    "": "v",
+    "a": ""
+   },
+   "credentials": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/café"
+   },
+   "client_ip": null,
+   "headers": [
+    [
+     "x-name",
+     "café ÿ  x"
+    ],
+    [
+     "user-agent",
+     "é"
+    ]
+   ],
+   "cookies": {},
+   "credentials": false
+  }
+ ],
+ "enroll_answers": [
+  {
+   "readable": true,
+   "ask_again": 300,
+   "primary": null,
+   "own": {
+    "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+    "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+   },
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": {
+    "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+    "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+   },
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": false,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": false,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": false,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": false,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 30,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 31,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 86400,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 86400,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 30,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 30,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 86400,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 86400,
+   "primary": null,
+   "own": null,
+   "sites": []
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": {
+    "host": "a.com",
+    "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+    "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+   },
+   "own": null,
+   "sites": [
+    {
+     "host": "a.com",
+     "gateway_id": "8f14e45f-ceea-467a-9575-1e2a5e4c8a01",
+     "site_key": "sbk_8f14e45fceea467a95751e2a5e4c8a01_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+   ]
+  },
+  {
+   "readable": true,
+   "ask_again": 60,
+   "primary": null,
+   "own": null,
+   "sites": []
+  }
+ ]
+}
