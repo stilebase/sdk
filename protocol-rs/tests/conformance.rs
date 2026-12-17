@@ -230,8 +230,7 @@ fn decide_bodies() {
             case["name"]
         );
         // What the server reads back is what the gate sent.
-        let again: stilebase_protocol::decide::DecideBody =
-            serde_json::from_value(case["body"].clone()).unwrap();
+        let again = stilebase_protocol::decide::DecideBody::read(&case["body"]).unwrap();
         assert_eq!(again, body, "{}", case["name"]);
     }
 }

@@ -257,7 +257,7 @@ fn an_enroll_answer_never_shows_its_site_keys_in_debug() {
     assert!(!shown.contains(HEX), "{shown}");
 }
 
-/// The smallest reproduction of the differential case the crate is known to differ on.
+/// The first value of a name is read even when it is not UTF-8 once decoded; both SDKs do the same (differential cases).
 #[test]
 fn the_first_value_of_a_name_is_the_one_read_even_when_it_is_not_utf8() {
     let install = Secret::new(format!("sbisec_{HEX}"));

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
 use serde_json::json;
-use stilebase_protocol::answer::{read_answer, DecideAnswer};
+use stilebase_protocol::answer::read_answer;
 use stilebase_protocol::decide::{DecideBody, Delivery, SettleBody};
 use stilebase_protocol::enroll::{read_enroll_answer, EnrollRequest, EnrollStatus, Source};
 use stilebase_protocol::error::{DocumentError, SignatureError};
@@ -366,13 +366,13 @@ fn the_decide_and_settle_bodies_ignore_fields_they_do_not_know_and_round_trip() 
         "something_new": {"a": 1},
         "delivery": {"status": 200, "size": 2, "sha256": Delivery::of(200, b"ok").sha256, "extra": true}
     });
-    let decide: DecideBody = serde_json::from_value(document.clone()).unwrap();
+    let decide = DecideBody::read(&document).unwrap();
     assert_eq!(
         decide.headers,
         vec![("user-agent".to_owned(), "x".to_owned())]
     );
     assert_eq!(decide.client_ip, None);
-    let settle: SettleBody = serde_json::from_value(document).unwrap();
+    let settle = SettleBody::read(&document).unwrap();
     assert_eq!(settle.delivery, Delivery::of(200, b"ok"));
     assert_eq!(settle.decide, decide);
     let written = serde_json::to_value(&settle).unwrap();
@@ -432,12 +432,12 @@ fn an_enroll_answer_with_a_known_status_is_readable_and_ignores_the_rest() {
     assert_eq!(answer.ask_again_seconds, 30);
     assert_eq!(answer.reason.as_deref(), Some("add it?"));
     assert_eq!(
-        read_enroll_answer(&json!({"status": "bogus"})),
-        Err(DocumentError::UnknownStatus)
+        read_enroll_answer(&json!({"status": "bogus"})).err(),
+        Some(DocumentError::UnknownStatus)
     );
     assert_eq!(
-        read_enroll_answer(&json!([])),
-        Err(DocumentError::NotAnObject)
+        read_enroll_answer(&json!([])).err(),
+        Some(DocumentError::NotAnObject)
     );
 }
 
@@ -451,17 +451,20 @@ fn answers_written_by_the_server_are_read_back() {
     ] {
         let read = read_answer(200, &document).unwrap();
         assert_eq!(read.to_json(), document);
-        assert_eq!(read_answer(200, &read.to_json()), Ok(read));
+        assert_eq!(
+            read_answer(200, &read.to_json()).unwrap().to_json(),
+            document
+        );
     }
     assert_eq!(
-        read_answer(200, &json!({"action": "pass", "future": [1]})),
-        Ok(DecideAnswer::Pass(
-            stilebase_protocol::answer::Pass::default()
-        ))
+        read_answer(200, &json!({"action": "pass", "future": [1]}))
+            .unwrap()
+            .to_json(),
+        json!({"action": "pass"})
     );
     assert_eq!(
-        read_answer(500, &json!({"action": "pass"})),
-        Err(DocumentError::BadStatus)
+        read_answer(500, &json!({"action": "pass"})).err(),
+        Some(DocumentError::BadStatus)
     );
 }
 

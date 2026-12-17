@@ -1,8 +1,7 @@
 //! Differential cases: edge inputs (`tests/differential/cases.json`) whose answers from the Python and TypeScript SDKs
 //! are recorded in `python.json` and `js.json` (made by `generate.py` and `generate.ts` next to them). The crate must
-//! answer every case as both SDKs do, except where a case's `known` says an SDK answers differently.
-//! A case where the crate is the one that differs is left out of the main comparison and kept in an ignored test,
-//! which fails until the crate (or the case) is changed.
+//! answer every case as both SDKs do, except where a case's `known` says that SDK answers differently. No case
+//! leaves the comparison for the crate: where the crate differs, the crate or the case is changed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
 use serde_json::{json, Map, Value};
@@ -12,6 +11,7 @@ use stilebase_protocol::answer::{read_answer, DecideAnswer};
 use stilebase_protocol::challenge::{challenge_signature, proof_answer};
 use stilebase_protocol::decide::{decide_body, Edge, VisitorRequest};
 use stilebase_protocol::enroll::{read_enroll_answer, UNREADABLE_RETRY_SECONDS};
+use stilebase_protocol::headers::latin1;
 use stilebase_protocol::keys::{parse_install_key, parse_site_key, Secret};
 use stilebase_protocol::settings::Settings;
 use stilebase_protocol::signing::sign;
@@ -293,8 +293,8 @@ const SECTIONS: [&str; 11] = [
     "enroll_answers",
 ];
 
-/// Every disagreement between the crate and an SDK, as text, for cases selected by `wanted(rust_is_known_to_differ)`.
-fn disagreements(wanted: impl Fn(bool) -> bool) -> Vec<String> {
+/// Every disagreement between the crate and an SDK, as text, over every case no SDK is excused on.
+fn disagreements() -> Vec<String> {
     let r = recorded();
     let ours = rust_answers(&r.cases);
     let mut found = Vec::new();
@@ -309,10 +309,7 @@ fn disagreements(wanted: impl Fn(bool) -> bool) -> Vec<String> {
                 "{section}: regenerate {implementation}.json"
             );
             for (index, (a, b)) in rust.iter().zip(theirs).enumerate() {
-                let rust_differs = known(&r.cases, section, index, "rust").is_some();
-                if !wanted(rust_differs)
-                    || known(&r.cases, section, index, implementation).is_some()
-                {
+                if known(&r.cases, section, index, implementation).is_some() {
                     continue;
                 }
                 compared += 1;
@@ -331,7 +328,7 @@ fn disagreements(wanted: impl Fn(bool) -> bool) -> Vec<String> {
 
 #[test]
 fn the_crate_answers_every_edge_case_as_both_sdks_do() {
-    let found = disagreements(|rust_differs| !rust_differs);
+    let found = disagreements();
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
@@ -372,5 +369,37 @@ fn settings_numbers_past_sixty_four_bits_saturate() {
             theirs.min(max),
             "{b}"
         );
+    }
+}
+
+/// The SDKs send header bytes decoded as Latin-1 (`latin1`): the bytes of the case's non-ASCII header, decoded that
+/// way, give the body both SDKs recorded for the same text.
+#[test]
+fn latin1_header_bytes_give_the_body_both_sdks_recorded() {
+    let r = recorded();
+    let index = r.cases["decide_bodies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|c| c["label"] == "latin1")
+        .unwrap();
+    let headers = vec![
+        (latin1(b"X-Name"), latin1(b"caf\xe9 \xff\x80 \xa0x")),
+        (latin1(b"User-Agent"), latin1(&[0xe9])),
+    ];
+    let request = VisitorRequest {
+        method: "get",
+        scheme: "https",
+        path: "/caf\u{e9}",
+        client_ip: None,
+        headers: &headers,
+        edge: None,
+        host: None,
+    };
+    let settings = Settings::read(&r.cases["decide_bodies"][index]["settings"]).unwrap();
+    let ours = serde_json::to_value(decide_body(&request, &settings, true)).unwrap();
+    assert_eq!(ours["headers"][0][1], "caf\u{e9} \u{ff}\u{80} \u{a0}x");
+    for sdk in [&r.python, &r.js] {
+        assert_eq!(ours, sdk["decide_bodies"][index]);
     }
 }
