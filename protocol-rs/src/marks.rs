@@ -106,7 +106,11 @@ pub fn collect_header(
     header(secret, PURPOSE_COLLECT, method, target, now, nonce)
 }
 
-/// The nonce when `value` is the collector's signature for exactly this request, made within the window.
+/// The nonce when `value` is the collector's signature for exactly this request, made within the window. `now` is unix
+/// seconds, rounded down from the clock.
+///
+/// Checks against the one secret given. A value comes from a visitor's request, so the secret must be one of
+/// [`crate::rotation::KeyVersions::trusted`]: use [`crate::rotation::KeyVersions::collector_nonce`], which does.
 #[must_use]
 pub fn collector_nonce(
     secret: &Secret,
@@ -124,7 +128,8 @@ pub fn probe_header(secret: &Secret, now: u64, nonce: &str) -> String {
     header(secret, PURPOSE_PROBE, "GET", "/", now, nonce)
 }
 
-/// The nonce when `value` is the integration check's signature, made within the window.
+/// The nonce when `value` is the integration check's signature, made within the window. Only with a trusted secret, as
+/// [`collector_nonce`]: use [`crate::rotation::KeyVersions::probe_nonce`].
 #[must_use]
 pub fn probe_nonce(secret: &Secret, value: &str, now: u64) -> Option<String> {
     nonce_if_valid(secret, PURPOSE_PROBE, value, "GET", "/", now)

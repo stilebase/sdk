@@ -56,7 +56,7 @@ pub enum EnrollStatus {
 }
 
 /// A site an answer names: its host, gateway and a key that belongs to that gateway.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Site {
     /// The host.
     pub host: String,
@@ -77,7 +77,7 @@ impl std::fmt::Debug for Site {
 }
 
 /// An enroll answer, read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct EnrollAnswer {
     /// About the host reported.
     pub status: EnrollStatus,

@@ -9,6 +9,7 @@
 
 use crate::error::SignatureError;
 use crate::keys::Secret;
+use crate::marks::{collector_nonce, probe_nonce};
 use crate::signing::{verify, SignedCall};
 
 /// The versions of one gateway's key.
@@ -27,7 +28,7 @@ pub struct KeyVersions {
 }
 
 impl KeyVersions {
-    /// A key never rotated: version 1 only.
+    /// A key at version `current`, never rotated: no pending or previous version.
     #[must_use]
     pub const fn new(current: u32) -> Self {
         Self {
@@ -61,8 +62,41 @@ impl KeyVersions {
             .collect()
     }
 
+    /// The nonce of a `Stilebase-Collect` value signed with a *trusted* version (`trusted`): never a key replaced
+    /// after a leak, which only the gate's own calls may still use. Use this, not [`collector_nonce`] with a secret of
+    /// your choosing, wherever a visitor's request brings the value. `now` is unix seconds, rounded down.
+    #[must_use]
+    pub fn collector_nonce(
+        &self,
+        now: i64,
+        secret_for: impl Fn(u32) -> Secret,
+        value: &str,
+        method: &str,
+        target: &str,
+    ) -> Option<String> {
+        let seconds = u64::try_from(now).unwrap_or(0);
+        self.trusted(now).into_iter().find_map(|version| {
+            collector_nonce(&secret_for(version), value, method, target, seconds)
+        })
+    }
+
+    /// The nonce of a `Stilebase-Probe` value signed with a *trusted* version, as [`Self::collector_nonce`].
+    #[must_use]
+    pub fn probe_nonce(
+        &self,
+        now: i64,
+        secret_for: impl Fn(u32) -> Secret,
+        value: &str,
+    ) -> Option<String> {
+        let seconds = u64::try_from(now).unwrap_or(0);
+        self.trusted(now)
+            .into_iter()
+            .find_map(|version| probe_nonce(&secret_for(version), value, seconds))
+    }
+
     /// The version a call was signed with: the first accepted one whose secret verifies it, or `None`. A caller
-    /// seeing `pending` returned makes it current.
+    /// seeing `pending` returned makes it current. Any accepted version (a leaked previous one included) may sign
+    /// a gate's own call; for what a visitor brings use [`Self::collector_nonce`] and [`Self::probe_nonce`].
     ///
     /// `secret_for` derives a version's secret; it is called once per accepted version, current first.
     ///

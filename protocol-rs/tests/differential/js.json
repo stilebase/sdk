@@ -1288,6 +1288,26 @@
     "a": ""
    },
    "credentials": true
+  },
+  {
+   "request": {
+    "method": "GET",
+    "scheme": "https",
+    "path": "/café"
+   },
+   "client_ip": null,
+   "headers": [
+    [
+     "x-name",
+     "café ÿ  x"
+    ],
+    [
+     "user-agent",
+     "é"
+    ]
+   ],
+   "cookies": {},
+   "credentials": false
   }
  ],
  "enroll_answers": [

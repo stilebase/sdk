@@ -20,6 +20,8 @@ fn key_block(key: &[u8]) -> [u8; BLOCK] {
     block
 }
 
+/// The library's own constructor from a slice is fallible in its type only (HMAC accepts a key of any length), and
+/// this crate may not unwrap, so the block-sized key it takes infallibly is built here, as HMAC defines it.
 fn start(key: &str) -> HmacSha256 {
     <HmacSha256 as hmac::digest::KeyInit>::new(&GenericArray::from(key_block(key.as_bytes())))
 }
@@ -31,7 +33,7 @@ pub(crate) fn hmac_hex(key: &str, message: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// Whether `expected_hex` (64 lowercase hex) is the HMAC of `message` under `key`, compared in constant time.
+/// Whether `given_hex` is the HMAC of `message` under `key`, compared in constant time.
 pub(crate) fn hmac_matches(key: &str, message: &str, given_hex: &str) -> bool {
     let Ok(given) = hex::decode(given_hex) else {
         return false;

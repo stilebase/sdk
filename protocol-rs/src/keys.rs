@@ -7,7 +7,7 @@ use crate::error::KeyError;
 use crate::json::trim_js;
 use std::fmt;
 
-/// What a site key's id and secret start with and what an install key's do.
+/// What a site key starts with.
 pub const SITE_KEY_PREFIX: &str = "sbk_";
 /// The site signing secret's prefix.
 pub const SITE_SECRET_PREFIX: &str = "sbsec_";

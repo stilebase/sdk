@@ -18,7 +18,7 @@ pub const HEADER_SIGNATURE: &str = "Stilebase-Signature";
 pub const TOLERANCE_SECONDS: u64 = 300;
 
 /// The values of the two signature headers.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct SignedHeaders {
     /// Value of [`HEADER_TIMESTAMP`].
     pub timestamp: String,
@@ -55,7 +55,8 @@ pub fn canonical_string(timestamp: u64, method: &str, path: &str, body: &[u8]) -
     )
 }
 
-/// What a caller sends: the headers for a call made at `timestamp`.
+/// What a caller sends: the headers for a call made at `timestamp`, the clock's unix seconds rounded down (as both
+/// SDKs do). The method is upper-cased as ASCII; real methods are ASCII.
 #[must_use]
 pub fn sign(
     secret: &Secret,
@@ -100,7 +101,7 @@ pub struct SignedCall<'a> {
     pub body: &'a [u8],
 }
 
-/// Checks a call: well-formed headers, a timestamp within five minutes of `now` (unix seconds), and a signature
+/// Checks a call: well-formed headers, a timestamp within five minutes of `now` (unix seconds, the clock rounded down), and a signature
 /// equal (compared in constant time) to the one `secret` makes for exactly this method, path and body.
 ///
 /// Stricter than the server in three places, deliberately: the timestamp is ASCII digits only (no Unicode digits),

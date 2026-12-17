@@ -22,7 +22,7 @@ pub struct SettleAfter {
 }
 
 /// A request for a copy of the site's answer (SPEC.md section 9).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Capture {
     /// Names the copy when it is sent back.
     pub token: String,
@@ -40,7 +40,7 @@ impl std::fmt::Debug for Capture {
 }
 
 /// `action: pass`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Pass {
     /// Headers to set on the site's answer (only the acceptable ones).
     pub response_headers: BTreeMap<String, String>,
@@ -64,7 +64,7 @@ pub struct Respond {
 }
 
 /// What Stilebase says to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum DecideAnswer {
     /// Let the request through.
     Pass(Pass),

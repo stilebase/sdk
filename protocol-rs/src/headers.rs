@@ -60,3 +60,11 @@ pub fn acceptable(headers: Vec<(String, String)>) -> BTreeMap<String, String> {
         .filter(|(name, value)| is_acceptable(name, value))
         .collect()
 }
+
+/// A header's bytes as the SDKs send them: every byte is the character of the same code point (Latin-1), as ASGI,
+/// WSGI and Node give header text. Use it on raw header bytes before building a [`crate::decide::VisitorRequest`]
+/// (its headers are text). Never fails; a byte above 0x7f becomes the matching character, not a replacement.
+#[must_use]
+pub fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| char::from(*b)).collect()
+}

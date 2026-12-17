@@ -397,6 +397,12 @@
       "request": { "method": "stra\u00dfe", "scheme": "https", "path": "//x/../y?\u00fc=%zz", "ip": "1.2.3.4", "headers": [["Cookie", ""], ["cookie", "=v; a="]] },
       "settings": { "settings_version": 1, "enabled": true, "forward_cookies": ["", "a"] },
       "assume_https": true
+    },
+    {
+      "label": "latin1",
+      "request": { "method": "get", "scheme": "https", "path": "/caf\u00e9", "ip": null, "headers": [["X-Name", "caf\u00e9 \u00ff\u0080 \u00a0x"], ["User-Agent", "\u00e9"]] },
+      "settings": { "settings_version": 1, "enabled": true },
+      "assume_https": true
     }
   ],
   "enroll_answers": [
