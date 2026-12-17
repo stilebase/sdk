@@ -14,12 +14,37 @@ use stilebase_protocol::enroll::read_enroll_answer;
 use stilebase_protocol::error::SignatureError;
 use stilebase_protocol::headers::is_acceptable;
 use stilebase_protocol::keys::{parse_install_key, parse_site_key, Secret};
-use stilebase_protocol::marks::{
-    canonical_target, collect_header, collector_nonce, probe_header, probe_nonce,
-};
+use stilebase_protocol::marks::{canonical_target, collect_header, probe_header};
 use stilebase_protocol::rotation::KeyVersions;
 use stilebase_protocol::settings::Settings;
 use stilebase_protocol::signing::{sign, verify, SignedCall, TOLERANCE_SECONDS};
+
+/// The one-secret checks, through the key versions a verifier uses (one version, so one trusted key).
+fn collector_nonce(
+    secret: &Secret,
+    value: &str,
+    method: &str,
+    target: &str,
+    now: u64,
+) -> Option<String> {
+    let secret = secret.clone();
+    KeyVersions::new(1).collector_nonce(
+        i64::try_from(now).unwrap_or(i64::MAX),
+        move |_| secret.clone(),
+        value,
+        method,
+        target,
+    )
+}
+
+fn probe_nonce(secret: &Secret, value: &str, now: u64) -> Option<String> {
+    let secret = secret.clone();
+    KeyVersions::new(1).probe_nonce(
+        i64::try_from(now).unwrap_or(i64::MAX),
+        move |_| secret.clone(),
+        value,
+    )
+}
 
 /// Any JSON value, a few levels deep, with the numbers that trip readers up.
 fn json() -> impl Strategy<Value = Value> {

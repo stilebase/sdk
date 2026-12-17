@@ -77,7 +77,9 @@ fn the_crate_reads_every_body_as_recorded() {
     let cases: Value = serde_json::from_str(include_str!("reader_cases/cases.json")).unwrap();
     if std::env::var_os("WRITE_EXPECTED").is_some() {
         write_expected(&cases);
-        return;
+        panic!(
+            "expected.json is written: read its diff and run the test again without WRITE_EXPECTED"
+        );
     }
     let expected: Value = serde_json::from_str(include_str!("reader_cases/expected.json")).unwrap();
     let mut compared = 0;
@@ -104,6 +106,66 @@ fn the_crate_reads_every_body_as_recorded() {
             }
         }
     }
-    assert_eq!(compared, 224);
     assert!(found.is_empty(), "{}", found.join("\n"));
+    assert_eq!(compared, bodies_in(&cases));
+    rules_hold_for_every_body(&cases);
+}
+
+fn bodies_in(cases: &Value) -> usize {
+    cases["decide"].as_array().unwrap().len() + cases["settle"].as_array().unwrap().len()
+}
+
+fn has_usable_request(body: &Value) -> bool {
+    let request = &body["request"];
+    request.is_object() && request["path"].as_str().is_some_and(|p| !p.is_empty())
+}
+
+/// Rules that hold whatever `expected.json` says, so a regenerated file cannot bless a breach of them.
+fn rules_hold_for_every_body(cases: &Value) {
+    for case in cases["decide"].as_array().unwrap() {
+        let body = &case["body"];
+        let read = DecideBody::read(body);
+        // A decide body is refused only when it is not an object or has no usable request or path.
+        if read.is_err() {
+            assert!(
+                !body.is_object() || !has_usable_request(body),
+                "decide {} refused with a usable request",
+                case["why"]
+            );
+        }
+        // A body with a non-blank payment header always gives a payment.
+        if let Ok(read) = &read {
+            let paid = read.headers.iter().any(|(name, value)| {
+                matches!(name.as_str(), "payment-signature" | "x-payment")
+                    && value
+                        .chars()
+                        .any(|c| !c.is_whitespace() && !('\u{1c}'..='\u{1f}').contains(&c))
+            });
+            assert!(
+                !paid || read.payment().is_some(),
+                "decide {} lost its payment",
+                case["why"]
+            );
+        }
+    }
+    for case in cases["settle"].as_array().unwrap() {
+        // An accepted settle meets the delivery rules.
+        if let Ok(settle) = SettleBody::read(&case["body"]) {
+            let d = &settle.delivery;
+            assert!(
+                (100..=599).contains(&d.status),
+                "settle {} status",
+                case["why"]
+            );
+            assert!(d.size <= 10_485_760, "settle {} size", case["why"]);
+            assert!(
+                d.sha256.len() == 64
+                    && d.sha256
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "settle {} digest",
+                case["why"]
+            );
+        }
+    }
 }

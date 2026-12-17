@@ -231,7 +231,12 @@ fn decide_bodies() {
         );
         // What a reader gets back is what the gate sent.
         let again = stilebase_protocol::decide::DecideBody::read(&case["body"]).unwrap();
-        assert_eq!(again, body, "{}", case["name"]);
+        assert_eq!(
+            serde_json::to_value(&again).unwrap(),
+            serde_json::to_value(&body).unwrap(),
+            "{}",
+            case["name"]
+        );
     }
 }
 

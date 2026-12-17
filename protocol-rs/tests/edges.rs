@@ -7,10 +7,36 @@ use stilebase_protocol::challenge::{challenge_signature, proof_answer, PROOF_PAT
 use stilebase_protocol::enroll::read_enroll_answer;
 use stilebase_protocol::error::SignatureError;
 use stilebase_protocol::keys::Secret;
-use stilebase_protocol::marks::{
-    canonical_target, collect_header, collector_nonce, probe_header, probe_nonce,
-};
+use stilebase_protocol::marks::{canonical_target, collect_header, probe_header};
+use stilebase_protocol::rotation::KeyVersions;
 use stilebase_protocol::signing::{sign, verify, SignedCall};
+
+/// The one-secret checks, through the key versions a verifier uses (one version, so one trusted key).
+fn collector_nonce(
+    secret: &Secret,
+    value: &str,
+    method: &str,
+    target: &str,
+    now: u64,
+) -> Option<String> {
+    let secret = secret.clone();
+    KeyVersions::new(1).collector_nonce(
+        i64::try_from(now).unwrap_or(i64::MAX),
+        move |_| secret.clone(),
+        value,
+        method,
+        target,
+    )
+}
+
+fn probe_nonce(secret: &Secret, value: &str, now: u64) -> Option<String> {
+    let secret = secret.clone();
+    KeyVersions::new(1).probe_nonce(
+        i64::try_from(now).unwrap_or(i64::MAX),
+        move |_| secret.clone(),
+        value,
+    )
+}
 
 const SECRET: &str = "sbsec_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
