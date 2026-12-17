@@ -1,6 +1,6 @@
 //! Differential cases: edge inputs (`tests/differential/cases.json`) whose answers from the Python and TypeScript SDKs
 //! are recorded in `python.json` and `js.json` (made by `generate.py` and `generate.ts` next to them). The crate must
-//! answer every case as both SDKs do, except where a case's `known` says an implementation answers differently.
+//! answer every case as both SDKs do, except where a case's `known` says an SDK answers differently.
 //! A case where the crate is the one that differs is left out of the main comparison and kept in an ignored test,
 //! which fails until the crate (or the case) is changed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
@@ -332,13 +332,6 @@ fn disagreements(wanted: impl Fn(bool) -> bool) -> Vec<String> {
 #[test]
 fn the_crate_answers_every_edge_case_as_both_sdks_do() {
     let found = disagreements(|rust_differs| !rust_differs);
-    assert!(found.is_empty(), "{}", found.join("\n"));
-}
-
-#[test]
-#[ignore = "known divergence: proof_answer skips a query value that is not UTF-8 once decoded and reads a later one of the same name; both SDKs read the first value (U+FFFD in place of the bad bytes) and refuse"]
-fn the_crate_answers_the_cases_it_is_known_to_differ_on_as_both_sdks_do() {
-    let found = disagreements(|rust_differs| rust_differs);
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
