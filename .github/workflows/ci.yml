@@ -114,6 +114,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
       - run: cargo test --locked
+      # The crate builds from its own files alone, as a dependent gets it (release-protocol-rs.yml checks it again).
+      - run: cargo package --locked
 
   # The SDKs' recorded answers to protocol-rs's differential cases (python.json, js.json) are regenerated and must
   # equal the committed files: a change to an SDK that changes an answer is seen here, not silently kept.

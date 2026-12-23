@@ -1,0 +1,100 @@
+# Releases stilebase-protocol (protocol-rs/) when an admin pushes its tag:
+#   protocol-rs-v<version>  ->  a GitHub release of that tag, its notes the version's section of protocol-rs/CHANGELOG.md
+#
+# Nothing is published to a registry (the crate has `publish = false`): other Rust projects take the crate as a git
+# dependency on the tag (protocol-rs/README.md, "Using it"), so the tag is the release and the GitHub release is its
+# record. A file of its own, apart from release.yml: the npm and PyPI trusted publishers trust release.yml, and nothing
+# here can mint their tokens (no `id-token`).
+#
+# Two jobs, as the packages' releases have. The check job has only read rights: it checks that the tagged commit is on
+# main and that the tag is the crate's version, runs every check CI runs, checks that the crate builds from its own
+# files alone, and cuts the release notes from the changelog. The release job runs none of the crate's code: it gets the
+# notes, checks that the tag still names the commit that was checked, and creates the release; it alone may write.
+
+name: Release protocol-rs
+
+on:
+  push:
+    tags: ["protocol-rs-v*"]
+
+# One release at a time, in the order the tags were pushed.
+concurrency:
+  group: release-protocol-rs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: protocol-rs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tagged commit is on main (merged through a green pull request)
+        working-directory: .
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # The toolchain CI uses (ci.yml, the protocol-rs job), from the runner's rustup.
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy && rustup default 1.100.1
+      - name: The tag is the crate's version
+        id: version
+        run: |
+          version="$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.name == "stilebase-protocol") | .version')"
+          test -n "$version"
+          test "protocol-rs-v${version}" = "${GITHUB_REF_NAME}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
+      - run: cargo test --locked # the conformance and differential suites included
+      # The crate as a dependent gets it: `cargo package` lists the crate's own files (nothing outside protocol-rs/),
+      # then builds it from them alone in a fresh folder. Only the tests read ../conformance; the library reads nothing
+      # outside the crate.
+      - run: cargo package --list --locked
+      - run: cargo package --locked
+      - name: Cut the release notes from the version's changelog section
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p ../release
+          awk -v heading="## ${VERSION}" '$0 == heading { found = 1; next } found && /^## / { exit } found { print }' \
+            CHANGELOG.md > ../release/notes.md
+          grep -q '[^[:space:]]' ../release/notes.md # the section exists and says something
+          cat ../release/notes.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: protocol-rs-notes
+          path: release/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # creating the GitHub release; this job only
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: protocol-rs-notes
+          path: release
+      - name: The tag still names the commit that was checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: test "$(gh api "repos/${GH_REPO}/commits/${GITHUB_REF_NAME}" --jq .sha)" = "$GITHUB_SHA"
+      # --verify-tag: never creates a tag. An existing release for the tag makes this fail: nothing is replaced.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "stilebase-protocol ${VERSION}" \
+            --notes-file release/notes.md

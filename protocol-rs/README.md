@@ -54,6 +54,30 @@ cd sdk-python && uv sync && uv run python ../protocol-rs/tests/differential/gene
 cd sdk-js && npm ci && npx vite-node ../protocol-rs/tests/differential/generate.ts
 ```
 
+## Using it
+
+Releases are git tags of this repository, `protocol-rs-v<version>`, each with a GitHub release whose notes are its
+section of [CHANGELOG.md](CHANGELOG.md). The crate is not on crates.io (`publish = false`). Take it by its tag:
+
+```toml
+[dependencies]
+stilebase-protocol = { git = "https://github.com/stilebase/sdk", tag = "protocol-rs-v0.1.0" }
+```
+
+Cargo finds the crate in the repository's `protocol-rs/` folder by its name. `Cargo.lock` records the tag's commit;
+`cargo update -p stilebase-protocol` reads the tag again. The crate needs Rust 1.100 or later.
+
+## Releasing
+
+`.github/workflows/release-protocol-rs.yml`, on a tag `protocol-rs-v<version>`. Bump `version` in `Cargo.toml` and add
+its section to `CHANGELOG.md` in a pull request first. After the merge, an admin tags the merge commit on `main`
+(`git tag -a protocol-rs-v<version> <commit> -m "stilebase-protocol <version>"`, then `git push origin
+protocol-rs-v<version>`). The workflow checks that the tagged commit is on `main` and that the tag is the crate's
+version, runs the checks CI runs (`cargo fmt --check`, clippy, every test), checks that the crate builds from its own
+files alone (`cargo package`), and creates the GitHub release with the version's changelog section. It publishes
+nothing to a registry. A tag is never moved: a fix is a new version.
+
 ## Status
 
-Version 0.1.0, not published (`publish = false`): a gate takes it by path or git until a release is cut.
+Version 0.1.0. Released by tag only (`publish = false`); until the tag `protocol-rs-v0.1.0` exists, take it by path or
+by a git `rev`.

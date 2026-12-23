@@ -22,7 +22,8 @@ customers. The SDKs talk only to Stilebase's public API.
   the decide body, the breaker, the remembered answers); `AsyncGate` (`_async.py`) and `SyncGate` (`_sync.py`) make the
   calls to Stilebase. Adapters `asgi`, `wsgi`, `django` hold a paid answer until it's settled and copy one for capture.
 - `protocol-rs/`: `stilebase-protocol`, Rust: the protocol's wire pieces (signing, keys, the documents) with no decision logic;
-  `tests/conformance.rs` runs `conformance/vectors.json`. Not published yet (`publish = false`).
+  `tests/conformance.rs` runs `conformance/vectors.json`. Not on crates.io (`publish = false`): released by a git tag
+  `protocol-rs-v<version>` that other Rust projects depend on (`protocol-rs/README.md`, "Using it").
 - `conformance/`: `vectors.json` and `settings.example.json`, the cases every gate must pass. Both SDKs test
   against them, and so does Stilebase. They describe what Stilebase does: change them only together with it
   (`conformance/README.md`).
@@ -75,6 +76,12 @@ be registered without an environment: one that names an environment matches no r
 and `CHANGELOG.md` in a pull request first. **Don't push a tag while any item in `TODO.md` under "Before releasing <that
 version>" is open**: they're what has to be true at Stilebase for the release to work (a gate whose calls fail lets
 everyone through).
+
+`stilebase-protocol` (protocol-rs/) has its own workflow, `.github/workflows/release-protocol-rs.yml`, on tags
+`protocol-rs-v<version>`: the same kind of checks (on `main`, the tag is `Cargo.toml`'s version, CI's checks, `cargo
+package`), then a GitHub release with the version's section of `protocol-rs/CHANGELOG.md`; no registry, no `id-token`.
+Dependents pin the tag, so a `protocol-rs-v*` tag is never moved or deleted once pushed: a fix is a new version. Only
+admins may create those tags too (the tag ruleset has to cover `protocol-rs-v*`).
 
 Before pushing a tag, check that the tagged commit is on `main` and that its `release.yml` is the same as on the head
 of `main` (or that you understand every difference): the tagged commit's copy is the one that runs, its "on main"
