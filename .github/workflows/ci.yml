@@ -114,8 +114,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings -W clippy::pedantic
       - run: cargo test --locked
-      # The crate builds from its own files alone, as a dependent gets it (release-protocol-rs.yml checks it again).
+      # The library builds from the files `cargo package` takes into the crate (protocol-rs/ alone), in a fresh folder.
+      # release-protocol-rs.yml checks it again.
       - run: cargo package --locked
+      # Cargo.toml's version has its CHANGELOG.md section, the one its release's notes are cut from.
+      - name: The crate's version has its changelog section
+        run: |
+          version="$(cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.name == "stilebase-protocol") | .version')"
+          test -n "$version" && test "$version" != null
+          bash ../.github/scripts/protocol-rs-notes.sh CHANGELOG.md "$version"
 
   # The SDKs' recorded answers to protocol-rs's differential cases (python.json, js.json) are regenerated and must
   # equal the committed files: a change to an SDK that changes an answer is seen here, not silently kept.

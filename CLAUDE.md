@@ -33,7 +33,7 @@ customers. The SDKs talk only to Stilebase's public API.
 ```bash
 cd sdk-js && npm ci && npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 cd sdk-python && uv sync && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
-cd protocol-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedantic && cargo test
+cd protocol-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedantic && cargo test && cargo package --locked
 ```
 
 `npm run smoke` and `sdk-python/scripts/smoke.sh 3.10` install the built package the way users get it (a packed
@@ -78,14 +78,23 @@ version>" is open**: they're what has to be true at Stilebase for the release to
 everyone through).
 
 `stilebase-protocol` (protocol-rs/) has its own workflow, `.github/workflows/release-protocol-rs.yml`, on tags
-`protocol-rs-v<version>`: the same kind of checks (on `main`, the tag is `Cargo.toml`'s version, CI's checks, `cargo
-package`), then a GitHub release with the version's section of `protocol-rs/CHANGELOG.md`; no registry, no `id-token`.
-Dependents pin the tag, so a `protocol-rs-v*` tag is never moved or deleted once pushed: a fix is a new version. Only
-admins may create those tags too (the tag ruleset has to cover `protocol-rs-v*`).
+`protocol-rs-v<version>`: the same kind of checks (on `main`, the tag is `Cargo.toml`'s version, the notes cut from
+`protocol-rs/CHANGELOG.md` by `.github/scripts/protocol-rs-notes.sh`, the crate's CI checks and the SDKs' recordings,
+`cargo package`), then a GitHub release with those notes; no registry, no `id-token`, `contents: write` in the release
+job only. A version is released when its GitHub release exists. The tag ruleset has to cover `protocol-rs-v*` so that
+only admins can create, move or delete those tags; until it does, anyone with write access can push one (`TODO.md`,
+"Before releasing protocol-rs 0.1.0"). When a `protocol-rs-v*` run fails:
 
-Before pushing a tag, check that the tagged commit is on `main` and that its `release.yml` is the same as on the head
-of `main` (or that you understand every difference): the tagged commit's copy is the one that runs, its "on main"
-check included. To abandon a release whose run didn't publish, delete the run (a re-run would publish it).
+- **A transient failure** (a runner, the network, GitHub's API): re-run the failed jobs.
+- **A real failure before the GitHub release exists**: an admin deletes the tag (and the run), the fix goes in by pull
+  request, then the tag is pushed again on the new commit of `main`.
+- **Once the GitHub release exists**, the tag is never moved or deleted: dependents pin it. A fix is a new version.
+
+Before pushing a tag, check that the tagged commit is on `main` and that its `release.yml` (for an `sdk-*` tag) or
+`release-protocol-rs.yml` (for a `protocol-rs-v*` tag) is the same as on the head of `main` (or that you understand
+every difference): the tagged commit's copy is the one that runs, its "on main" check included. The workflows check
+only that the tagged commit is an ancestor of `main`, never that their own copy is `main`'s latest. To abandon an
+`sdk-*` release whose run didn't publish, delete the run (a re-run would publish it).
 
 npm: 0.2.1 was published by hand (npm configures trusted publishing only on an existing package): the tarball the
 `sdk-js-v0.2.1` run built, checked against its SHA-256
