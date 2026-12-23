@@ -22,7 +22,8 @@ customers. The SDKs talk only to Stilebase's public API.
   the decide body, the breaker, the remembered answers); `AsyncGate` (`_async.py`) and `SyncGate` (`_sync.py`) make the
   calls to Stilebase. Adapters `asgi`, `wsgi`, `django` hold a paid answer until it's settled and copy one for capture.
 - `protocol-rs/`: `stilebase-protocol`, Rust: the protocol's wire pieces (signing, keys, the documents) with no decision logic;
-  `tests/conformance.rs` runs `conformance/vectors.json`. Not published yet (`publish = false`).
+  `tests/conformance.rs` runs `conformance/vectors.json`. Not on crates.io (`publish = false`): released by a git tag
+  `protocol-rs-v<version>` that other Rust projects depend on (`protocol-rs/README.md`, "Using it").
 - `conformance/`: `vectors.json` and `settings.example.json`, the cases every gate must pass. Both SDKs test
   against them, and so does Stilebase. They describe what Stilebase does: change them only together with it
   (`conformance/README.md`).
@@ -32,7 +33,7 @@ customers. The SDKs talk only to Stilebase's public API.
 ```bash
 cd sdk-js && npm ci && npm run typecheck && npm run lint && npm test && npm run build && npm run smoke
 cd sdk-python && uv sync && uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
-cd protocol-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedantic && cargo test
+cd protocol-rs && cargo fmt --check && cargo clippy --all-targets -- -D warnings -W clippy::pedantic && cargo test && cargo package --locked
 ```
 
 `npm run smoke` and `sdk-python/scripts/smoke.sh 3.10` install the built package the way users get it (a packed
@@ -76,9 +77,24 @@ and `CHANGELOG.md` in a pull request first. **Don't push a tag while any item in
 version>" is open**: they're what has to be true at Stilebase for the release to work (a gate whose calls fail lets
 everyone through).
 
-Before pushing a tag, check that the tagged commit is on `main` and that its `release.yml` is the same as on the head
-of `main` (or that you understand every difference): the tagged commit's copy is the one that runs, its "on main"
-check included. To abandon a release whose run didn't publish, delete the run (a re-run would publish it).
+`stilebase-protocol` (protocol-rs/) has its own workflow, `.github/workflows/release-protocol-rs.yml`, on tags
+`protocol-rs-v<version>`: the same kind of checks (on `main`, the tag is `Cargo.toml`'s version, the notes cut from
+`protocol-rs/CHANGELOG.md` by `.github/scripts/protocol-rs-notes.sh`, the crate's CI checks and the SDKs' recordings,
+`cargo package`), then a GitHub release with those notes; no registry, no `id-token`, `contents: write` in the release
+job only. A version is released when its GitHub release exists. The tag ruleset has to cover `protocol-rs-v*` so that
+only admins can create, move or delete those tags; until it does, anyone with write access can push one (`TODO.md`,
+"Before releasing protocol-rs 0.1.0"). When a `protocol-rs-v*` run fails:
+
+- **A transient failure** (a runner, the network, GitHub's API): re-run the failed jobs.
+- **A real failure before the GitHub release exists**: an admin deletes the tag (and the run), the fix goes in by pull
+  request, then the tag is pushed again on the new commit of `main`.
+- **Once the GitHub release exists**, the tag is never moved or deleted: dependents pin it. A fix is a new version.
+
+Before pushing a tag, check that the tagged commit is on `main` and that its `release.yml` (for an `sdk-*` tag) or
+`release-protocol-rs.yml` (for a `protocol-rs-v*` tag) is the same as on the head of `main` (or that you understand
+every difference): the tagged commit's copy is the one that runs, its "on main" check included. The workflows check
+only that the tagged commit is an ancestor of `main`, never that their own copy is `main`'s latest. To abandon an
+`sdk-*` release whose run didn't publish, delete the run (a re-run would publish it).
 
 npm: 0.2.1 was published by hand (npm configures trusted publishing only on an existing package): the tarball the
 `sdk-js-v0.2.1` run built, checked against its SHA-256

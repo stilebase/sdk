@@ -20,6 +20,17 @@ changes both and the cases together.
 - **JavaScript `signedHeaders` throws on an empty secret** (WebCrypto refuses an empty HMAC key). *Waits:* a parsed key's
   secret is never empty; the gate treats a throw as a failure and passes the request.
 
+## Before releasing protocol-rs 0.1.0
+
+Repository settings, which no file here can set (CLAUDE.md, "Releases"). *Waits:* a repository admin.
+
+- **The tag ruleset covers `protocol-rs-v*`**: only admins create those tags, and nobody updates or deletes them (the
+  rule for a failed run in CLAUDE.md needs an admin's deletion before a GitHub release exists).
+- **`protocol-rs` and `protocol-rs-recordings` are required checks on `main`**, so no change to the crate, its
+  changelog section or the recordings merges red.
+- **A decision on immutable releases** (GitHub's setting that locks a release's tag and assets once published): on,
+  a released tag can't be moved or deleted even by an admin; it also applies to every release of this repository.
+
 ## Before releasing 0.3.1
 
 Nothing open. Checked December 12, 2026: Stilebase's production API reads `domains` on enroll calls (an unknown key
