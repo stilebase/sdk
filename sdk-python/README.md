@@ -1,11 +1,13 @@
 # stilebase-sdk
 
-Connect your site to [Stilebase](https://stilebase.com) from Python. **The gate** (`stilebase_sdk.gate`) asks
-Stilebase about each request and does what it says: AI agents (GPTBot, ClaudeBot, PerplexityBot…) get
-`402 Payment Required` in the open [x402](https://x402.org) format, an agent that pays (USDC on Base) gets the page,
-and people, search engines and link previews see no change. The gate has no rules of its own: who's an agent, the
-price and the payment are all decided by Stilebase, so they change without a new release. If Stilebase can't be
-reached or answers late, everyone gets your site as usual.
+Connect your site to [Stilebase](https://stilebase.com) from Python. **The gate** (`stilebase_sdk.gate`) asks Stilebase
+about each request and does what the answer says, so you see which AI agents (GPTBot, ClaudeBot, PerplexityBot…) visit
+and decide what each may do. People, search engines and link previews see no change. The gate has no rules of its own:
+Stilebase decides, so they change without a new release. If Stilebase can't be reached or answers late, everyone gets
+your site as usual.
+
+Asking agents to pay per request, in the open [x402](https://x402.org) format (USDC on Base), is one of the owner's
+options. It's off for new sites, which only watch.
 
 ## Install
 

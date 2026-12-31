@@ -2,11 +2,15 @@
 
 The official [Stilebase](https://stilebase.com) SDKs for JavaScript/TypeScript and Python.
 
-Their first module is **the gate**, a thin connector that asks Stilebase about each request and does what it says, from inside
-your app. It answers AI agents (GPTBot, ClaudeBot, PerplexityBot…) with
-`402 Payment Required` in the open [x402](https://x402.org) format. An agent that pays (USDC on Base) gets the page.
-People, search engines and link previews see no change. Stilebase supplies the price, checks each payment and settles
-it, and the site's owner sees every payment and agent on their dashboard.
+Stilebase lets people's AI assistants buy from websites, with the person approving every order (in
+early access). It also shows owners which AI agents visit, lets them decide what each may do, and gives their site its
+own agent that answers others.
+
+The SDKs' first module is **the gate**, the open-source part that connects a site to Stilebase. It runs inside your app,
+asks Stilebase about each request and does what the answer says. People, search engines and link previews see no change.
+
+Asking agents to pay per request, in the open [x402](https://x402.org) format (USDC on Base), is one of the owner's
+options. It's off for new sites, which only watch.
 
 If Stilebase can't be reached, everyone gets the site as usual: the gate never breaks it.
 
