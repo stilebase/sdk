@@ -794,3 +794,53 @@ def test_the_collector_never_shares_a_decision() -> None:
     collector, agent = asyncio.run(run())
     assert collector == Pass() and isinstance(agent, Respond) and agent.status == 402
     assert len(stilebase.to("decide")) == 2
+
+
+NAMING = ["X-Original-URL", "x-rewrite-url", "X_Original_URL", "X.Rewrite.URL"]
+
+
+@pytest.mark.parametrize("name", NAMING)
+def test_a_request_naming_another_page_is_always_asked_about(name: str) -> None:
+    stilebase = FakeStilebase(decide=(200, REMEMBER))
+    gate = sync_gate(stilebase)
+    static = GateRequest("GET", "/site.css", ((name, "/listings/2"),), ip="203.0.113.7")
+    page = replace(PERSON, headers=(*PERSON.headers, (name, "/listings/9")))
+    gate.check(static)
+    gate.check(static)  # never skipped, nor remembered
+    gate.check(PERSON)  # remembered...
+    gate.check(page)  # ... but not for a request naming another page
+    assert len(stilebase.to("decide")) == 4
+
+
+def test_a_name_past_the_headers_sent_still_counts() -> None:
+    stilebase = FakeStilebase(decide=(200, REMEMBER))
+    many = tuple((f"x-{i}", "1") for i in range(150))
+    sync_gate(stilebase).check(GateRequest("GET", "/site.css", (*many, ("X-Original-URL", "/listings/2"))))
+    assert len(stilebase.to("decide")) == 1
+
+
+def test_a_proxy_naming_the_very_address_changes_nothing() -> None:
+    stilebase = FakeStilebase(decide=(200, REMEMBER))
+    gate = sync_gate(stilebase)
+    gate.check(GateRequest("GET", "/site.css", (("X-Original-URL", "/site.css"),)))
+    same = replace(PERSON, headers=(*PERSON.headers, ("X-Original-URL", PERSON.path)))
+    gate.check(same)
+    gate.check(same)
+    assert len(stilebase.to("decide")) == 1
+
+
+def test_a_raw_hash_is_asked_about() -> None:
+    stilebase = FakeStilebase(decide=(200, REMEMBER))
+    sync_gate(stilebase).check(GateRequest("GET", "/site.css#/../listings/2"))
+    assert len(stilebase.to("decide")) == 1
+
+
+def test_a_decision_is_never_shared_with_a_request_naming_another_page() -> None:
+    async def both() -> int:
+        stilebase = FakeStilebase(decide=(200, REMEMBER))
+        gate = async_gate(stilebase)
+        named = replace(PERSON, headers=(*PERSON.headers, ("X-Original-URL", "/listings/9")))
+        await asyncio.gather(gate.check(PERSON), gate.check(named), gate.check(named))
+        return len(stilebase.to("decide"))
+
+    assert asyncio.run(both()) == 3

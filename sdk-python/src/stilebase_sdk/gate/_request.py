@@ -15,6 +15,11 @@ JS_WHITESPACE = "\t\n\v\f\r \xa0                
 PAYMENT_HEADERS = ("payment-signature", "x-payment")
 
 
+# Headers some servers take the page from; read as they do, `X_Original_URL` and `X.Original.URL` being the same name.
+PAGE_HEADERS = frozenset({"x-original-url", "x-rewrite-url"})
+_NOT_IN_A_NAME = re.compile(r"[^a-z0-9]")
+
+
 @dataclass(frozen=True)
 class GateRequest:
     """A visitor's request. `path` is the path with the query, as the framework gives it (never the host); `headers`
@@ -37,6 +42,12 @@ class GateRequest:
     def header(self, name: str) -> str:
         """A header's value by name (any case), repeated ones joined; "" when absent."""
         return self._index.get(name.lower(), "")
+
+    @property
+    def names_another_page(self) -> bool:
+        """Whether a header names a page other than the address asked for (SPEC.md, section 5): Stilebase decides."""
+        path = self.path if self.path.startswith("/") else f"/{self.path}"
+        return any(_NOT_IN_A_NAME.sub("-", name.lower()) in PAGE_HEADERS and value != path for name, value in self.headers)
 
     @property
     def payment(self) -> str | None:

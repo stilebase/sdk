@@ -145,9 +145,9 @@ function gateRequest(req: ExpressRequest, options: ExpressGateOptions, trusted: 
 function expressPath(req: ExpressRequest): string {
   const target = typeof req.originalUrl === "string" ? req.originalUrl : typeof req.url === "string" ? req.url : "/";
   try {
-    const { pathname, search } = parse(target);
+    const { pathname, search, hash } = parse(target);
     const path = pathname ?? "/";
-    return `${path.startsWith("/") ? path : `/${path}`}${search ?? ""}`;
+    return `${path.startsWith("/") ? path : `/${path}`}${search ?? ""}${hash ?? ""}`; // a raw `#` too: Stilebase reads it
   } catch {
     return "/";
   }

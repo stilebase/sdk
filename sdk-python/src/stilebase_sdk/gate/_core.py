@@ -290,7 +290,9 @@ ALWAYS_STRIPPED = frozenset({"cookie", "authorization", "proxy-authorization"})
 def skipped(path: str, settings: Settings) -> bool:
     """Whether a path is passed without asking (SPEC.md, section 5): matched as received, never decoded, and never
     when it holds anything a router might read as another page."""
-    raw = path.split("#", 1)[0].split("?", 1)[0]
+    if "#" in path:  # no client sends one, and servers differ on what follows it
+        return False
+    raw = path.split("?", 1)[0]
     if any(token in raw for token in _FORBIDDEN) or any(ord(c) < 32 or ord(c) == 127 for c in raw):
         return False
     lowered = raw.lower()
@@ -1090,10 +1092,11 @@ class Engine:
             return PASS
         if lane.breaker.is_open(now):
             return unknown_payment() if payment else PASS
-        if not payment and skipped(request.path, settings):
+        named = request.names_another_page  # asked about every time: which page the site serves isn't known here
+        if not payment and not named and skipped(request.path, settings):
             return PASS
         key = remember_key(request, settings)
-        if not payment and lane.remembered.get(key, now):
+        if not payment and not named and lane.remembered.get(key, now):
             return PASS
         asking = lane.breaker.admit(now, settings, key, settings.settle_timeout if payment else settings.timeout)
         if asking is None:  # half open, and another request is the probe
@@ -1138,7 +1141,7 @@ class Engine:
                 # the settings cap any hold; the site it was decided for settles it
                 hold = Hold(body, min(decision.hold.max_bytes, settings.max_bytes), decided_for)
             decision = Pass(decision.response_headers, hold, capture)
-            plain = hold is None and not decision.response_headers and decision.capture is None
+            plain = hold is None and not decision.response_headers and decision.capture is None and not request.names_another_page
             if asking is not None and answer.remember and not payment and plain and current and lane is not None:
                 # Only a plain pass is remembered: one with headers, a capture or a hold is about this request alone.
                 lane.remembered.put(asking.key, self.options.clock() + answer.remember, settings.cache_max_entries)
