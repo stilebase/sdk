@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3
+
+Every request that may be for another page is asked about (SPEC.md section 5). Update if your server can take the page
+from a header (`X-Original-URL`, `X-Rewrite-URL`: Symfony before August 2018, some IIS set-ups).
+
+- A request with one of those headers naming a page other than the address asked for is never passed as a skipped file,
+  answered from a remembered pass, or given another request's decision. A proxy that sets the header to the very
+  address changes nothing; one that rewrites addresses makes the gate ask more often.
+- A raw `#` in the address is never skipped (and the Express adapter no longer drops it).
+- The package's description and keywords.
+
 ## 0.3.2
 
 The visitor's address behind several proxies or CloudFront (SPEC.md section 4).

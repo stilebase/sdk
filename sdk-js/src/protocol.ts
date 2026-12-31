@@ -97,12 +97,22 @@ function strings(value: unknown, fallback: string[]): string[] {
 /** Whether a request passes without asking (SPEC.md section 5): matched as the site's router will read it, so a page
  * can't pass for a file. No decoding: any percent-encoding, `;`, `\`, `..` or control character means "ask". */
 export function skipped(path: string, skip: GateSettings["skip_paths"]): boolean {
-  const bare = path.split("#")[0]!.split("?")[0]!;
+  if (path.includes("#")) return false; // no client sends one, and servers differ on what follows it
+  const bare = path.split("?")[0]!;
   if (/[%;\\]/.test(bare) || bare.includes("..") || [...bare].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return false;
   const lower = bare.toLowerCase();
   if (skip.prefixes.some((prefix) => prefix && lower.startsWith(prefix.toLowerCase()))) return true;
   const last = lower.slice(lower.lastIndexOf("/") + 1);
   return skip.extensions.some((ext) => ext && last.endsWith(ext.toLowerCase()) && last.length > ext.length);
+}
+
+// Headers some servers take the page from; read as they do, `X_Original_URL` and `X.Original.URL` being the same name.
+const PAGE_HEADERS = new Set(["x-original-url", "x-rewrite-url"]);
+
+/** Whether a header names a page other than the address asked for (SPEC.md section 5): Stilebase decides. */
+export function namesAnotherPage(request: GateRequest): boolean {
+  const path = withSlash(request.path);
+  return request.headers.some(([name, value]) => PAGE_HEADERS.has(name.toLowerCase().replace(/[^a-z0-9]/g, "-")) && value !== path);
 }
 
 /** The value a remember key is the SHA-256 of (SPEC.md section 6, step 3): the remember_by fields joined with "\n". */

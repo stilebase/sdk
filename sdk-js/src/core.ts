@@ -21,6 +21,7 @@ import {
   readAnswer,
   captureHeaders,
   rememberMaterial,
+  namesAnotherPage,
   skipped,
 } from "./protocol.js";
 import {
@@ -311,7 +312,7 @@ class SiteGate implements Gate {
     if (!lane) return PASS;
     const settings = await this.loadedSettings(lane, waitUntil, wait);
     if (!settings || !settings.enabled) return PASS;
-    if (!paying && skipped(request.path, settings.skip_paths)) return PASS;
+    if (!paying && !namesAnotherPage(request) && skipped(request.path, settings.skip_paths)) return PASS;
     // The breaker: open, everyone passes (payments 503); half open, one request asks and the rest wait it out.
     // A probe not finished within its budget (plus a second) was cancelled by its runtime: the next request probes.
     let probe = 0;
@@ -362,9 +363,11 @@ class SiteGate implements Gate {
     // without an address (visitors without one aren't told apart).
     const method = request.method.toUpperCase();
     const collector = request.headers.some(([name]) => name.toLowerCase() === COLLECT_HEADER);
-    const alike = !paying && !collector && parseIp(request.ip) !== null && (method === "GET" || method === "HEAD");
+    // Nor one whose headers name another page: which page the site serves isn't known here.
+    const named = namesAnotherPage(request);
+    const alike = !paying && !collector && !named && parseIp(request.ip) !== null && (method === "GET" || method === "HEAD");
     const shared = alike ? `${method} ${key}` : null;
-    if (!paying) {
+    if (!paying && !named) {
       const expires = lane.remembered.get(key);
       if (expires !== undefined && expires > this.now()) return PASS;
       if (expires !== undefined) lane.remembered.delete(key);
@@ -407,7 +410,7 @@ class SiteGate implements Gate {
     switch (answer.kind) {
       case "pass": {
         // Only a plain pass is remembered: one with headers or a capture is asked again.
-        const plain = !answer.capture && Object.keys(answer.responseHeaders).length === 0;
+        const plain = !named && !answer.capture && Object.keys(answer.responseHeaders).length === 0;
         const current = this.live(lane); // a site left meanwhile: its pass is this request's alone
         if (answer.rememberSeconds && !paying && plain && current) this.remember(lane, key, answer.rememberSeconds, settings.cache_max_entries);
         if (answer.capture) this.captureLanes.set(answer.capture, lane);

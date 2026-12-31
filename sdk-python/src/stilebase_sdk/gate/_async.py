@@ -92,7 +92,8 @@ class AsyncGate(Engine):
             body = with_host(decide_body(request, settings, self.options.assume_https), host)
             payment = request.payment is not None
             collector = bool(request.header(COLLECT_HEADER))
-            alone = parse_ip(request.ip) is None  # visitors without an address aren't told apart
+            # visitors without an address aren't told apart, nor requests whose headers name another page
+            alone = parse_ip(request.ip) is None or request.names_another_page
             if payment or collector or alone or request.method.upper() not in ("GET", "HEAD") or asking.probe:
                 # Only reads without a payment share an answer; a probe asks alone; Stilebase's AgentView collector
                 # never shares one (its pass is its own, and a visitor's 402 isn't its answer), nor a request without
