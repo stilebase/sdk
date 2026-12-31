@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "stilebase-sdk"
 dynamic = ["version"]
-description = "Charge AI agents per request with x402 (USDC on Base), settled through Stilebase. People pass straight through. FastAPI, Starlette, Django, Flask, any ASGI or WSGI app."
+description = "See which AI agents visit your site, check who they are, and decide what each may do. People pass straight through. FastAPI, Starlette, Django, Flask, any ASGI or WSGI app."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["httpx>=0.27"]
-keywords = ["x402", "ai-agents", "crawlers", "paywall", "micropayments", "usdc", "base", "asgi", "wsgi", "django", "fastapi", "flask"]
+keywords = ["x402", "ai-agents", "crawlers", "bot-detection", "agentic-commerce", "asgi", "wsgi", "django", "fastapi", "flask"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Framework :: Django",
