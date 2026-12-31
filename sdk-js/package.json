@@ -1,6 +1,6 @@
 {
   "name": "@stilebase/sdk",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "See which AI agents visit your site, check who they are, and decide what each may do. People pass straight through. Express, Cloudflare Workers, Hono, Bun, Deno.",
   "keywords": [
     "x402",
